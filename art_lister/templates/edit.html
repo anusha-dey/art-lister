@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}{{ "Add new art" if is_new else art.title }} · Art Lister{% endblock %}
+{% block content %}
+<a href="/" class="muted">← My art</a>
+<div class="row-between">
+  <h1>{% if is_new %}Add new art{% else %}{{ art.title or "Untitled" }} <span class="badge badge-{{ art.status }}">{{ STATUS_LABELS.get(art.status, art.status) }}</span>{% endif %}</h1>
+  {% if not is_new %}<span class="muted">#{{ art.id }}</span>{% endif %}
+</div>
+
+{# Photos for an existing artwork are managed outside the main form (they upload right away). #}
+{% if not is_new %}
+<section class="panel">
+  <h2>Photos</h2>
+  {% if photos %}
+  <div class="photo-row">
+    {% for ph in photos %}
+    <figure>
+      <img src="/photos/{{ art.id }}/{{ ph }}" alt="Photo {{ loop.index }}">
+      <figcaption>
+        {% if loop.first %}<strong>Main photo</strong>{% else %}
+        <form method="post" action="/art/{{ art.id }}/photos/{{ ph }}/primary"><button class="link">Make main</button></form>{% endif %}
+        <form method="post" action="/art/{{ art.id }}/photos/{{ ph }}/delete" data-confirm="Remove this photo?"><button class="link danger">Remove</button></form>
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">No photos yet.</p>{% endif %}
+  <form method="post" action="/art/{{ art.id }}/photos" enctype="multipart/form-data">
+    <label class="dropzone small" data-dropzone>
+      <input type="file" name="photos" accept="image/*,.heic,.heif" multiple data-autosubmit>
+      <span>+ Add more photos</span>
+    </label>
+  </form>
+</section>
+{% endif %}
+
+<form method="post" action="{{ '/new' if is_new else '/art/' ~ art.id }}" enctype="multipart/form-data" class="form" id="artform" data-dirty-guard>
+
+  {% if is_new %}
+  <section class="panel">
+    <h2>Photos</h2>
+    <p class="muted">Put the best one first. A photo of it hanging on a wall is great too.</p>
+    <label class="dropzone" data-dropzone>
+      <input type="file" name="photos" accept="image/*,.heic,.heif" multiple>
+      <span>Drop photos here or <u>choose photos</u></span>
+    </label>
+    <div class="previews" data-previews></div>
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <h2>About the piece</h2>
+    <p class="muted">Used by every site.</p>
+    {% include "_fields.html" %}
+  </section>
+
+  <section class="panel" id="platforms">
+    <div class="row-between">
+      <h2>Listing text for each site</h2>
+      <button class="btn" type="submit" name="action" value="suggest" formnovalidate>Fill empty fields from the details</button>
+    </div>
+    <p class="muted">Type your own, or use the button to fill in any empty boxes from the details above. It never changes text you've already written.</p>
+
+    <h3 class="site">Etsy</h3>
+    <label class="full">Title <span class="counter" data-max="{{ ETSY_TITLE_MAX }}"></span>
+      <input name="etsy_title" value="{{ art.etsy_title }}" data-count>
+    </label>
+    <label class="full">Tags <span class="muted">(separate with commas; up to {{ ETSY_TAG_COUNT }}, each 20 letters or less)</span>
+      <span class="counter" data-tags="{{ ETSY_TAG_COUNT }}"></span>
+      <textarea name="etsy_tags" rows="2" data-tagcount>{{ art.etsy_tags }}</textarea>
+    </label>
+    <label class="full">Description
+      <textarea name="etsy_description" rows="7">{{ art.etsy_description }}</textarea>
+    </label>
+
+    <h3 class="site">eBay</h3>
+    <label class="full">Title <span class="counter" data-max="{{ EBAY_TITLE_MAX }}"></span>
+      <input name="ebay_title" value="{{ art.ebay_title }}" data-count>
+    </label>
+    <label class="full">Item details <span class="muted">(one per line, like "Medium: Acrylic")</span>
+      <textarea name="ebay_specifics" rows="5">{{ art.ebay_specifics }}</textarea>
+    </label>
+    <label class="full">Description
+      <textarea name="ebay_description" rows="7">{{ art.ebay_description }}</textarea>
+    </label>
+
+    <h3 class="site">Saatchi Art</h3>
+    <div class="cols">
+      <label>Title <input name="saatchi_title" value="{{ art.saatchi_title }}"></label>
+      <label>Category
+        <select name="saatchi_category">
+          <option value="" {{ 'selected' if not art.saatchi_category }}>Choose…</option>
+          {% for c in SAATCHI_CATEGORIES %}<option {{ 'selected' if art.saatchi_category == c }}>{{ c }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label class="full">Keywords <span class="muted">(separate with commas)</span>
+      <input name="saatchi_keywords" value="{{ art.saatchi_keywords }}">
+    </label>
+    <label class="full">Description
+      <textarea name="saatchi_description" rows="6">{{ art.saatchi_description }}</textarea>
+    </label>
+  </section>
+
+  {% if not is_new %}
+  <section class="panel" id="upload">
+    <h2>Upload</h2>
+    <p class="muted">Each button saves your changes first. Nothing goes live until you publish it on the site.</p>
+    <div class="upload-grid">
+      {% for c in cards %}
+      <div class="upload-card status-{{ c.status or 'none' }}" id="upload-{{ c.p.key }}">
+        <div class="upload-head">
+          <strong>{{ c.p.name }}</strong>
+          <span class="pill pill-{{ c.status or 'none' }}">{{ PLATFORM_STATUS_LABELS[c.status] }}</span>
+        </div>
+        {% if at == c.p.key %}
+          {% if msg %}<div class="flash ok small" role="status">{{ msg }}</div>{% endif %}
+          {% if error %}<div class="flash bad small" role="alert">{{ error }}</div>{% endif %}
+        {% endif %}
+        {% if c.uploaded_at %}<div class="muted">Since {{ c.uploaded_at | short_date }}</div>{% endif %}
+        {% if c.link %}<div><a href="{{ c.link }}" target="_blank" rel="noopener">View on {{ c.p.name }} ↗</a></div>{% endif %}
+
+        {% set errs = c.issues | selectattr("level", "equalto", "error") | list %}
+        {% if errs %}
+          <ul class="issues small">{% for i in errs %}<li class="error">{{ i.message }}</li>{% endfor %}</ul>
+        {% endif %}
+
+        {% if not c.status %}
+          <button class="btn btn-primary upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}"
+            {% if errs %}disabled title="Fix the items above first"{% endif %}>
+            Upload to {{ c.p.name }}
+          </button>
+          {% if c.p.has_api and not c.connected %}<div class="muted small">Not connected yet. <a href="/settings">Connect in Settings</a></div>{% endif %}
+          {% if not c.p.has_api %}<div class="muted small">Opens a step-by-step helper</div>{% endif %}
+        {% else %}
+          <button class="btn upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}" {% if c.p.has_api %}disabled title="Already uploaded"{% endif %}>
+            {{ "Open upload helper again" if not c.p.has_api else "Uploaded ✓" }}
+          </button>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="savebar">
+    <button class="btn btn-primary btn-big" type="submit" name="action" value="save" data-busy="Saving…">Save</button>
+    {% if is_new %}<a class="btn" href="/">Cancel</a>{% else %}<span class="muted" data-dirty-note hidden>You have unsaved changes</span>{% endif %}
+  </div>
+</form>
+
+{% if not is_new %}
+<section class="panel">
+  <details>
+    <summary><strong>Already listed somewhere? Record it here</strong></summary>
+    <p class="muted">Use this if you listed it yourself, or to change its status on a site.</p>
+    {% for c in cards %}
+    <form method="post" action="/art/{{ art.id }}/platform/{{ c.p.key }}" class="form record-row">
+      <strong>{{ c.p.name }}</strong>
+      <select name="status">
+        {% for k, label in PLATFORM_STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if c.status == k }}>{{ label }}</option>{% endfor %}
+      </select>
+      <input name="link" value="{{ c.link }}" placeholder="Link to the listing (optional)">
+      <button class="btn" type="submit">Update</button>
+    </form>
+    {% endfor %}
+  </details>
+</section>
+{% endif %}
+{% endblock %}

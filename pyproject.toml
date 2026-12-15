@@ -13,7 +13,6 @@ dependencies = [
     "keyring>=24.0",
     "gspread>=6.0",
     "google-auth>=2.20",
-    "anthropic>=0.30",
 ]
 
 [project.optional-dependencies]

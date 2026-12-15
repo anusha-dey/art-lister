@@ -84,4 +84,23 @@
       setTimeout(function () { b.disabled = true; b.textContent = b.dataset.busy; }, 0);
     });
   });
+
+  // Copy buttons
+  document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.parentElement.querySelector("[data-copy-src]").textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = "Copied ✓"; btn.classList.add("copied");
+        setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 2000);
+      });
+    });
+  });
+
+  // Unsaved-changes note and leave warning
+  document.querySelectorAll("form[data-dirty-guard]").forEach(function (f) {
+    var dirty = false, note = f.querySelector("[data-dirty-note]");
+    f.addEventListener("input", function () { dirty = true; if (note) note.hidden = false; });
+    f.addEventListener("submit", function () { dirty = false; });
+    window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+  });
 })();

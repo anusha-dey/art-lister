@@ -1,4 +1,4 @@
-"""The artwork record and the sheet columns it maps to."""
+"""The artwork record, the sheet columns it maps to, and the platforms it's listed on."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, fields
 @dataclass
 class Artwork:
     id: str = ""
+    # ---- Shared details ----
     title: str = ""
     year: str = ""
     medium: str = ""  # e.g. "Acrylic"
@@ -25,27 +26,35 @@ class Artwork:
     colors: str = ""  # main colors
     story: str = ""  # her own words about the piece
     keywords: str = ""
-    status: str = "draft"  # draft / ready / listed / sold
+    status: str = "draft"  # overall, worked out from the platforms: draft / listed / sold
     photo_folder: str = ""
     photo_files: str = ""  # "|"-separated absolute paths of web-size photos, in order
-    # Generated, editable listing text
+    # ---- Etsy ----
     etsy_title: str = ""
     etsy_tags: str = ""  # comma-separated
     etsy_description: str = ""
+    etsy_status: str = ""  # "" not uploaded / draft / listed / ended / sold
+    etsy_uploaded_at: str = ""
+    etsy_listing_id: str = ""
+    etsy_link: str = ""
+    # ---- eBay ----
     ebay_title: str = ""
     ebay_description: str = ""
     ebay_specifics: str = ""  # "Name: value" per line
-    saatchi_title: str = ""
-    saatchi_description: str = ""
-    saatchi_keywords: str = ""  # comma-separated
-    # Filled in by later phases
-    etsy_listing_id: str = ""
-    etsy_link: str = ""
+    ebay_status: str = ""
+    ebay_uploaded_at: str = ""
     ebay_sku: str = ""
     ebay_offer_id: str = ""
     ebay_link: str = ""
+    # ---- Saatchi Art ----
+    saatchi_title: str = ""
+    saatchi_category: str = ""  # Painting / Drawing / Photography / ...
+    saatchi_description: str = ""
+    saatchi_keywords: str = ""  # comma-separated
+    saatchi_status: str = ""
+    saatchi_uploaded_at: str = ""
     saatchi_link: str = ""
-    other_links: str = ""
+    # ---- Selling / bookkeeping ----
     date_sold: str = ""
     sold_on: str = ""
     notes: str = ""
@@ -73,6 +82,47 @@ class Artwork:
         if self.depth:
             s += f" x {self.depth}"
         return f"{s} {self.units}".strip()
+
+    def platform_status(self, key: str) -> str:
+        return getattr(self, f"{key}_status", "")
+
+    def refresh_overall_status(self) -> None:
+        if self.date_sold or any(self.platform_status(p.key) == "sold" for p in PLATFORMS):
+            self.status = "sold"
+        elif any(self.platform_status(p.key) in ("draft", "listed") for p in PLATFORMS):
+            self.status = "listed"
+        else:
+            self.status = "draft"
+
+
+@dataclass(frozen=True)
+class Platform:
+    key: str
+    name: str
+    text_fields: tuple[str, ...]  # editable listing fields for this platform
+    link_field: str
+    has_api: bool  # True: the app uploads directly; False: copy helper + mark as uploaded
+    upload_url: str = ""  # where she uploads by hand when there is no API
+
+
+PLATFORMS = (
+    Platform("etsy", "Etsy", ("etsy_title", "etsy_tags", "etsy_description"), "etsy_link", True),
+    Platform("ebay", "eBay", ("ebay_title", "ebay_specifics", "ebay_description"), "ebay_link", True),
+    Platform("saatchi", "Saatchi Art",
+             ("saatchi_title", "saatchi_category", "saatchi_keywords", "saatchi_description"),
+             "saatchi_link", False, "https://www.saatchiart.com/studio"),
+)
+PLATFORM_BY_KEY = {p.key: p for p in PLATFORMS}
+
+PLATFORM_STATUS_LABELS = {
+    "": "Not uploaded",
+    "draft": "Draft on site",
+    "listed": "Live",
+    "ended": "Ended",
+    "sold": "Sold here",
+}
+
+SAATCHI_CATEGORIES = ["Painting", "Drawing", "Photography", "Printmaking", "Mixed Media", "Collage", "Sculpture"]
 
 
 FIELD_NAMES = [f.name for f in fields(Artwork)]
@@ -103,19 +153,25 @@ HEADERS = {
     "etsy_title": "Etsy title",
     "etsy_tags": "Etsy tags",
     "etsy_description": "Etsy description",
+    "etsy_status": "Etsy status",
+    "etsy_uploaded_at": "Etsy uploaded",
+    "etsy_listing_id": "Etsy listing ID",
+    "etsy_link": "Etsy link",
     "ebay_title": "eBay title",
     "ebay_description": "eBay description",
     "ebay_specifics": "eBay item specifics",
-    "saatchi_title": "Saatchi title",
-    "saatchi_description": "Saatchi description",
-    "saatchi_keywords": "Saatchi keywords",
-    "etsy_listing_id": "Etsy listing ID",
-    "etsy_link": "Etsy link",
+    "ebay_status": "eBay status",
+    "ebay_uploaded_at": "eBay uploaded",
     "ebay_sku": "eBay SKU",
     "ebay_offer_id": "eBay offer ID",
     "ebay_link": "eBay link",
+    "saatchi_title": "Saatchi title",
+    "saatchi_category": "Saatchi category",
+    "saatchi_description": "Saatchi description",
+    "saatchi_keywords": "Saatchi keywords",
+    "saatchi_status": "Saatchi status",
+    "saatchi_uploaded_at": "Saatchi uploaded",
     "saatchi_link": "Saatchi link",
-    "other_links": "Other links",
     "date_sold": "Date sold",
     "sold_on": "Sold on",
     "notes": "Notes",
@@ -125,13 +181,12 @@ HEADERS = {
 assert list(HEADERS) == FIELD_NAMES, "HEADERS must cover every Artwork field in order"
 HEADER_TO_FIELD = {v: k for k, v in HEADERS.items()}
 
-# Fields the upload form edits (everything else is generated or set by the app).
+# Shared fields on the form.
 FORM_FIELDS = [
     "title", "year", "medium", "surface", "width", "height", "depth", "units",
     "framed", "signed", "kind", "price", "subject", "style", "colors", "story", "keywords", "notes",
 ]
-DRAFT_FIELDS = [
-    "etsy_title", "etsy_tags", "etsy_description",
-    "ebay_title", "ebay_description", "ebay_specifics",
-    "saatchi_title", "saatchi_description", "saatchi_keywords",
-]
+# Platform listing fields on the form.
+DRAFT_FIELDS = [f for p in PLATFORMS for f in p.text_fields]
+# Everything the main form saves.
+EDITABLE_FIELDS = FORM_FIELDS + DRAFT_FIELDS

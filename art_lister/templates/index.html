@@ -29,7 +29,11 @@
     <div class="card-body">
       <div class="card-title">{{ a.title or "Untitled" }}</div>
       <div class="muted">{{ a.size_text }}{% if a.price %} · ${{ a.price }}{% endif %}</div>
-      <span class="badge badge-{{ a.status }}">{{ STATUS_LABELS.get(a.status, a.status) }}</span>
+      <div class="pills">
+        {% for pf in PLATFORMS %}{% set st = a.platform_status(pf.key) %}
+        <span class="pill pill-{{ st or 'none' }}" title="{{ pf.name }}: {{ PLATFORM_STATUS_LABELS[st] }}">{{ pf.name }} {{ "✓" if st in ("draft", "listed") else ("$" if st == "sold" else "–") }}</span>
+        {% endfor %}
+      </div>
     </div>
   </a>
   {% endfor %}

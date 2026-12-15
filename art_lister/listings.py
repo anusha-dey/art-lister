@@ -1,14 +1,11 @@
-"""Per-platform listing text: rules, a built-in template writer, and an optional AI writer."""
+"""Per-platform listing text: rules, checks, and suggestions built from the shared details."""
 
 from __future__ import annotations
 
-import base64
-import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
-from .models import Artwork
+from .models import SAATCHI_CATEGORIES, Artwork
 
 ETSY_TITLE_MAX = 140
 ETSY_TAG_COUNT = 13
@@ -90,6 +87,8 @@ def validate(art: Artwork) -> list[Issue]:
         issues.append(Issue("Saatchi", "error", "Title is empty."))
     if not art.saatchi_description:
         issues.append(Issue("Saatchi", "error", "Description is empty."))
+    if not art.saatchi_category:
+        issues.append(Issue("Saatchi", "error", "Pick a category."))
     if len(split_list(art.saatchi_keywords)) > SAATCHI_KEYWORDS_MAX:
         issues.append(Issue("Saatchi", "warn", f"More than {SAATCHI_KEYWORDS_MAX} keywords can look like keyword stuffing."))
     # Shared
@@ -100,12 +99,31 @@ def validate(art: Artwork) -> list[Issue]:
     return issues
 
 
+PLATFORM_ISSUE_NAMES = {"etsy": "Etsy", "ebay": "eBay", "saatchi": "Saatchi"}
+
+
+def issues_for(art: Artwork, key: str) -> list[Issue]:
+    """Problems that block uploading to one platform (its own plus shared ones)."""
+    name = PLATFORM_ISSUE_NAMES[key]
+    return [i for i in validate(art) if i.platform in (name, "All")]
+
+
+def fill_blanks(art: Artwork, drafts: dict[str, str]) -> list[str]:
+    """Copy suggestions only into empty fields. Returns the fields that were filled."""
+    filled = []
+    for k, v in drafts.items():
+        if v and not getattr(art, k, ""):
+            setattr(art, k, v)
+            filled.append(k)
+    return filled
+
+
 def missing_basics(art: Artwork) -> list[str]:
     need = {"title": "title", "medium": "medium", "width": "width", "height": "height", "price": "price"}
     return [label for f, label in need.items() if not getattr(art, f)]
 
 
-# ---------- Built-in template writer (works with no AI key) ----------
+# ---------- Suggestions built from the details (no AI) ----------
 
 def _kind_word(art: Artwork) -> str:
     m = art.medium.lower()
@@ -196,114 +214,13 @@ def template_drafts(art: Artwork, artist_name: str = "") -> dict[str, str]:
         "ebay_description": desc,
         "ebay_specifics": ebay_specifics,
         "saatchi_title": art.title,  # Saatchi asks for the plain artwork title
+        "saatchi_category": {"Photograph": "Photography", "Drawing": "Drawing", "Mixed Media Art": "Mixed Media",
+                             "Art Print": "Printmaking"}.get(kind, "Painting"),
         "saatchi_description": saatchi_desc,
         "saatchi_keywords": saatchi_keywords,
     }
 
 
-# ---------- AI writer ----------
-
-AI_INSTRUCTIONS = """You write marketplace listings for an independent artist's ORIGINAL artwork.
-Write in the artist's voice (see profile and examples). Be warm, specific and honest. No hype, no invented facts:
-only use details given or clearly visible in the photo. Never invent awards, exhibitions or materials.
-
-Return ONLY a JSON object with these keys:
-- etsy_title: <=140 characters, readable, front-load what it is (e.g. "Original Acrylic Ocean Painting 16x20 ...").
-  Use at most one each of the characters % : &.
-- etsy_tags: array of exactly 13 tags, each <=20 characters, letters/numbers/spaces only, no repeats,
-  phrases buyers would search (subject, medium, style, room, color, gift ideas).
-- etsy_description: 120-250 words. Open with 1-2 sentences about the piece, then the artist's story, then a
-  short bullet list of details (medium, surface, size, year, framed or not; say signed only if signed is Y).
-- ebay_title: <=80 characters, keyword-dense but readable, starts with "Original".
-- ebay_description: similar to Etsy, may be slightly shorter.
-- ebay_specifics: object of eBay art item specifics, e.g. Type, Original/Licensed Reproduction, Medium,
-  Material, Subject, Style, Year of Production, Height, Width, Framing, Signed, Artist, Color. Only fill what's known.
-- saatchi_title: the artwork's title only (Saatchi discourages keyword stuffing in titles).
-- saatchi_description: 80-200 words, gallery tone: what it depicts, technique, mood, and the artist's intent.
-- saatchi_keywords: array of up to 10 keywords (subjects, styles, mood, colors).
-"""
-
-
-def _photo_block(path: str) -> dict | None:
-    p = Path(path)
-    if not p.is_file():
-        return None
-    data = p.read_bytes()
-    if len(data) > 4_500_000:  # keep under API image limits
-        from io import BytesIO
-
-        from PIL import Image
-
-        with Image.open(p) as im:
-            im.thumbnail((1600, 1600))
-            buf = BytesIO()
-            im.convert("RGB").save(buf, "JPEG", quality=85)
-            data = buf.getvalue()
-    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(data).decode()}}
-
-
-def ai_drafts(art: Artwork, settings, api_key: str) -> dict[str, str]:
-    import anthropic
-
-    a = settings.artist
-    facts = {k: v for k, v in art.to_dict().items() if k in (
-        "title", "year", "medium", "surface", "width", "height", "depth", "units", "framed", "signed",
-        "kind", "price", "subject", "style", "colors", "story", "keywords") and v}
-    profile = (
-        f"Artist name: {a.name or '(not given)'}\nBio: {a.bio or '(not given)'}\n"
-        f"Voice notes: {a.voice_notes or '(none)'}\n"
-        f"Example listings she likes:\n{a.example_listings or '(none)'}\n"
-    )
-    content: list[dict] = []
-    if settings.send_photo_to_ai and art.photos:
-        block = _photo_block(art.photos[0])
-        if block:
-            content.append(block)
-    content.append({"type": "text", "text": f"ARTIST PROFILE\n{profile}\nARTWORK FACTS (JSON)\n{json.dumps(facts, ensure_ascii=False)}"})
-
-    client = anthropic.Anthropic(api_key=api_key)
-    msg = client.messages.create(
-        model=settings.ai_model,
-        max_tokens=2500,
-        system=AI_INSTRUCTIONS,
-        messages=[{"role": "user", "content": content}],
-    )
-    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-    return normalize_ai_output(parse_json_object(text), art, a.name)
-
-
-def parse_json_object(text: str) -> dict:
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        raise ValueError("The AI didn't return listing data.")
-    return json.loads(m.group(0))
-
-
-def normalize_ai_output(data: dict, art: Artwork, artist_name: str = "") -> dict[str, str]:
-    """Coerce AI output into our text fields and enforce hard limits; fill gaps from templates."""
-    fallback = template_drafts(art, artist_name)
-
-    def as_text(v) -> str:
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v)
-        if isinstance(v, dict):
-            return "\n".join(f"{k}: {val}" for k, val in v.items() if val)
-        return str(v or "").strip()
-
-    out = {k: as_text(data.get(k)) or fallback[k] for k in fallback}
-    out["etsy_title"] = truncate_words(out["etsy_title"], ETSY_TITLE_MAX)
-    out["ebay_title"] = truncate_words(out["ebay_title"], EBAY_TITLE_MAX)
-    tags = clean_etsy_tags(split_list(out["etsy_tags"]))
-    if len(tags) < ETSY_TAG_COUNT:  # top up from template tags
-        tags = clean_etsy_tags(tags + split_list(fallback["etsy_tags"]))
-    out["etsy_tags"] = ", ".join(tags)
-    out["saatchi_keywords"] = ", ".join(split_list(out["saatchi_keywords"])[:SAATCHI_KEYWORDS_MAX])
-    return out
-
-
-def generate_drafts(art: Artwork, settings, api_key: str | None) -> tuple[dict[str, str], str]:
-    """Returns (drafts, source) where source is 'ai' or 'template'."""
-    use_ai = settings.ai_provider == "anthropic" or (settings.ai_provider == "auto" and api_key)
-    if use_ai and api_key:
-        return ai_drafts(art, settings, api_key), "ai"
-    return template_drafts(art, settings.artist.name), "template"
+def suggest_drafts(art: Artwork, artist_name: str = "") -> dict[str, str]:
+    """Suggested platform text built from the shared details (no AI, no network)."""
+    return template_drafts(art, artist_name)

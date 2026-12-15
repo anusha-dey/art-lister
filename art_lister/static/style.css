@@ -85,3 +85,28 @@ details summary { cursor: pointer; margin: .5rem 0; }
 .issues .error { color: var(--bad); }
 .issues .warn { color: var(--warn); }
 pre { white-space: pre-wrap; }
+
+h3.site { margin: 1.4rem 0 .2rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 1.1rem; }
+h3.site:first-of-type { border-top: 0; padding-top: 0; }
+.savebar { position: sticky; bottom: 0; background: rgba(250,248,245,.95); padding: .8rem 0; display: flex; gap: 1rem; align-items: center; border-top: 1px solid var(--line); z-index: 4; }
+.upload-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .9rem; }
+.upload-card { border: 1px solid var(--line); border-radius: 12px; padding: .9rem; display: flex; flex-direction: column; gap: .4rem; }
+.upload-card.status-listed, .upload-card.status-draft { background: #f3f8ff; }
+.upload-card.status-sold { background: #eef8f2; }
+.upload-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.upload-btn { margin-top: auto; width: 100%; }
+.pill { display: inline-block; font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px; background: #eee; color: #555; white-space: nowrap; }
+.pill-draft, .pill-listed { background: #e7f0ff; color: #1f4fb3; }
+.pill-sold { background: #e7f5ed; color: var(--ok); }
+.pill-ended { background: #f3e9e9; color: #7a3b3b; }
+.pills { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .35rem; }
+.small { font-size: .85rem; }
+.issues.small { margin: .2rem 0; padding-left: 1.1rem; }
+.record-row { display: grid; grid-template-columns: 110px 170px 1fr auto; gap: .6rem; align-items: center; margin: .5rem 0; }
+.record-row input, .record-row select { margin: 0; }
+.step { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .95rem; margin-right: .4rem; }
+.copyrow { display: grid; grid-template-columns: 130px 1fr auto; gap: .75rem; align-items: start; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.copylabel { font-weight: 600; }
+.copyvalue { white-space: pre-wrap; background: #fcfbfa; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; max-height: 12rem; overflow: auto; }
+.btn.copied { background: #e7f5ed; border-color: var(--ok); color: var(--ok); }
+@media (max-width: 640px) { .record-row, .copyrow { grid-template-columns: 1fr; } }

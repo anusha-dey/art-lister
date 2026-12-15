@@ -1,7 +1,7 @@
 import json
 
-from art_lister.listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TITLE_MAX, clean_etsy_tags,
-                                 normalize_ai_output, split_list, template_drafts, validate)
+from art_lister.listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TITLE_MAX, clean_etsy_tags, fill_blanks,
+                                 issues_for, split_list, template_drafts, validate)
 from art_lister.models import Artwork
 from art_lister.storage import LocalStore, next_id
 
@@ -51,28 +51,23 @@ def test_template_drafts_respect_limits():
     assert not [i for i in validate(art) if i.level == "error"]
 
 
-def test_normalize_ai_output_enforces_limits():
-    art = Artwork(**SAMPLE)
-    raw = {"etsy_title": "T " * 200, "etsy_tags": ["ocean"] * 3 + ["way too long tag for etsy rules"],
-           "ebay_title": "E " * 100, "ebay_specifics": {"Medium": "Acrylic", "Style": ""},
-           "saatchi_keywords": [f"k{i}" for i in range(20)]}
-    out = normalize_ai_output(raw, art)
-    assert len(out["etsy_title"]) <= ETSY_TITLE_MAX
-    assert len(out["ebay_title"]) <= EBAY_TITLE_MAX
-    assert len(split_list(out["etsy_tags"])) == ETSY_TAG_COUNT
-    assert out["ebay_specifics"] == "Medium: Acrylic"
-    assert len(split_list(out["saatchi_keywords"])) == 10
-    assert out["etsy_description"]  # filled from template
+def test_fill_blanks_never_overwrites():
+    art = Artwork(**SAMPLE, etsy_title="Her own title")
+    filled = fill_blanks(art, template_drafts(art))
+    assert art.etsy_title == "Her own title"
+    assert "etsy_title" not in filled and "etsy_tags" in filled
 
 
 def test_full_flow(client, settings):
     r = client.get("/")
     assert r.status_code == 200 and "Add your first artwork" in r.text
+    assert "Add new art" in client.get("/new").text
 
     files = [("photos", ("a.jpg", jpeg_bytes(4000, 3000), "image/jpeg")),
              ("photos", ("b.jpg", jpeg_bytes(), "image/jpeg"))]
-    r = client.post("/new", data=SAMPLE, files=files, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/art/A0001")
+    r = client.post("/new", data={**SAMPLE, "etsy_title": "Typed by her", "action": "suggest"}, files=files,
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/art/A0001?msg=")
 
     web = settings.photos_path / "A0001" / "web"
     assert sorted(p.name for p in web.iterdir()) == ["01.jpg", "02.jpg"]
@@ -81,26 +76,53 @@ def test_full_flow(client, settings):
         assert max(im.size) == 3000
     assert (settings.photos_path / "A0001" / "original" / "01.jpg").exists()
 
-    assert client.get("/art/A0001").status_code == 200
-    assert client.get("/photos/A0001/01.jpg").status_code == 200
-    assert client.get("/photos/A0001/..%2F..%2Fsecret").status_code == 404
-
-    r = client.post("/art/A0001/write", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/art/A0001?msg=")
-    assert r.headers["location"].endswith("#drafts")
-    page = client.get("/art/A0001").text
-    assert "Everything looks good" in page
-
-    r = client.post("/art/A0001/drafts", data={"etsy_title": "New title", "mark_ready": "1"}, follow_redirects=False)
-    assert r.status_code == 303
     st = LocalStore(settings.data_path)
     art = st.get("A0001")
-    assert art.etsy_title == "New title" and art.status == "ready"
-    assert len(art.photos) == 2
+    assert art.etsy_title == "Typed by her"  # suggestions never overwrite
+    assert len(split_list(art.etsy_tags)) == ETSY_TAG_COUNT
+    assert art.saatchi_category == "Painting"
 
+    page = client.get("/art/A0001").text
+    assert "Upload to Etsy" in page and "Upload to Saatchi Art" in page
+    assert client.get("/photos/A0001/01.jpg").status_code == 200
+    assert client.get("/photos/A0001/01.jpg?download=1").headers["content-disposition"].startswith("attachment")
+    assert client.get("/photos/A0001/..%2F..%2Fsecret").status_code == 404
+
+    # Save edits
+    r = client.post("/art/A0001", data={"ebay_title": "Edited eBay title", "action": "save"}, follow_redirects=False)
+    assert "msg=Saved" in r.headers["location"]
+    assert st.get("A0001").ebay_title == "Edited eBay title"
+
+    # Etsy isn't connected yet: saves, then explains
+    r = client.post("/art/A0001", data={"etsy_title": "Newer", "action": "upload:etsy"}, follow_redirects=False)
+    assert "error=" in r.headers["location"] and "connected" in r.headers["location"]
+    assert st.get("A0001").etsy_title == "Newer"
+
+    # Saatchi: helper page, then record it
+    r = client.post("/art/A0001", data={"action": "upload:saatchi"}, follow_redirects=False)
+    assert r.headers["location"] == "/art/A0001/upload/saatchi"
+    helper = client.get("/art/A0001/upload/saatchi").text
+    assert "Open Saatchi Art Studio" in helper and "Copy" in helper
+    r = client.post("/art/A0001/platform/saatchi", data={"status": "listed", "link": "https://www.saatchiart.com/art/x"},
+                    follow_redirects=False)
+    art = st.get("A0001")
+    assert art.saatchi_status == "listed" and art.saatchi_link.endswith("/x") and art.saatchi_uploaded_at
+    assert art.status == "listed"
+    assert client.post("/art/A0001/platform/saatchi", data={"status": "listed", "link": "javascript:alert(1)"},
+                       follow_redirects=False).headers["location"].count("error=") == 1
+
+    # Photos
     client.post("/art/A0001/photos/02.jpg/primary")
     client.post("/art/A0001/photos/01.jpg/delete")
     assert len(st.get("A0001").photos) == 1
+
+
+def test_upload_blocked_until_required_fields(client, settings):
+    client.post("/new", data={"title": "Bare"})
+    r = client.post("/art/A0001", data={"action": "upload:etsy"}, follow_redirects=False)
+    assert "needs a few things first" in r.headers["location"].replace("%20", " ")
+    art = LocalStore(settings.data_path).get("A0001")
+    assert any(i.level == "error" for i in issues_for(art, "etsy"))
 
 
 def test_new_requires_title(client):
@@ -119,10 +141,9 @@ def test_blocks_other_hosts_and_origins(client):
     assert r.status_code == 403
 
 
-def test_settings_save(client, settings, isolate):
-    r = client.post("/settings", data={"name": "Jane", "anthropic_api_key": "sk-test", "storage_backend": "local",
-                                        "units": "cm", "ai_provider": "auto", "ai_model": "m",
+def test_settings_save(client, settings):
+    r = client.post("/settings", data={"name": "Jane", "storage_backend": "local", "units": "cm",
                                         "data_dir": settings.data_dir}, follow_redirects=False)
     assert r.status_code == 303
-    assert isolate["anthropic_api_key"] == "sk-test"
     assert settings.artist.name == "Jane" and settings.units == "cm"
+    assert "Not connected" in client.get("/settings").text

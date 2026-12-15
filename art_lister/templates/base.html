@@ -16,8 +16,10 @@
     </nav>
   </header>
   <main>
+    {% if not at %}
     {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
     {% if error %}<div class="flash bad" role="alert">{{ error }}</div>{% endif %}
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer>Art Lister {{ version }} · runs only on this computer</footer>

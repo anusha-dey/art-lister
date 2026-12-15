@@ -58,10 +58,6 @@ def default_data_dir() -> Path:
 @dataclass
 class ArtistProfile:
     name: str = ""
-    bio: str = ""
-    voice_notes: str = ""  # e.g. "warm, simple words, no hype"
-    example_listings: str = ""  # pasted past listings she likes
-    default_shipping_note: str = ""
 
 
 @dataclass
@@ -73,10 +69,6 @@ class Settings:
     sheet_id: str = ""
     sheet_worksheet: str = "Inventory"
     service_account_file: str = ""
-    # "auto" uses the AI if a key is set, otherwise built-in templates
-    ai_provider: str = "auto"
-    ai_model: str = "claude-sonnet-5-5"
-    send_photo_to_ai: bool = True
     units: str = "in"
     currency: str = "USD"
     artist: ArtistProfile = field(default_factory=ArtistProfile)
