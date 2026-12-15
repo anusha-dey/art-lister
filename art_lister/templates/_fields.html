@@ -64,16 +64,9 @@
   </label>
 </div>
 
-<label class="full">A few words about this piece <span class="muted">(your own words; what inspired it, how it feels)</span>
-  <textarea name="story" rows="4">{{ art.story }}</textarea>
-</label>
-
 <details class="full">
-  <summary>More (optional)</summary>
-  <label class="full">Extra search words <span class="muted">(comma separated)</span>
-    <input name="keywords" value="{{ art.keywords }}">
-  </label>
-  <label class="full">Private notes <span class="muted">(never shown on listings)</span>
+  <summary>Private notes (optional)</summary>
+  <label class="full">Notes <span class="muted">(only for you; never shown on listings)</span>
     <textarea name="notes" rows="2">{{ art.notes }}</textarea>
   </label>
 </details>

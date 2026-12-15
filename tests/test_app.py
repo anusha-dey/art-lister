@@ -1,7 +1,8 @@
 import json
 
-from art_lister.listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TITLE_MAX, clean_etsy_tags, fill_blanks,
-                                 issues_for, split_list, template_drafts, validate)
+from art_lister.listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TITLE_MAX, chatgpt_saatchi_instructions,
+                                 clean_tags, ebay_title, etsy_title, fill_suggestions, full_description,
+                                 issues_for, listing_for, split_list, validate)
 from art_lister.models import Artwork
 from art_lister.storage import LocalStore, next_id
 
@@ -10,7 +11,7 @@ from .conftest import jpeg_bytes
 SAMPLE = dict(title="Morning Tide", medium="Acrylic", surface="Stretched canvas", year="2026",
               width="16", height="20", units="in", price="450", kind="Original", framed="N", signed="Y",
               subject="ocean, waves, sunrise", style="Impressionist", colors="blue, gold",
-              story="Painted after a dawn walk on the beach, when the water turned gold.")
+              description="Painted after a dawn walk on the beach, when the water turned gold.")
 
 
 def test_next_id():
@@ -30,32 +31,44 @@ def test_local_store_roundtrip(tmp_path):
 
 
 def test_tag_cleaning():
-    tags = clean_etsy_tags(["Ocean art!!", "ocean art", "a very long tag that goes on and on", "x" * 30] + [f"t{i}" for i in range(20)])
+    tags = clean_tags(["Ocean art!!", "ocean art", "a very long tag that goes on and on", "x" * 30] + [f"t{i}" for i in range(20)])
     assert len(tags) == ETSY_TAG_COUNT
     assert all(len(t) <= 20 for t in tags)
     assert tags[0] == "Ocean art"
     assert "ocean art" not in tags[1:]
 
 
-def test_template_drafts_respect_limits():
+def test_one_title_builds_every_site():
     art = Artwork(**SAMPLE)
-    d = template_drafts(art, "Jane Doe")
-    assert len(d["etsy_title"]) <= ETSY_TITLE_MAX
-    assert len(d["ebay_title"]) <= EBAY_TITLE_MAX
-    assert len(split_list(d["etsy_tags"])) == ETSY_TAG_COUNT
-    assert "Morning Tide" in d["etsy_description"]
-    assert "Medium: Acrylic" in d["ebay_specifics"]
-    for k, v in d.items():
-        setattr(art, k, v)
-    art.photo_files = "/x/01.jpg"
-    assert not [i for i in validate(art) if i.level == "error"]
+    assert art.title in etsy_title(art) and len(etsy_title(art)) <= ETSY_TITLE_MAX
+    assert art.title in ebay_title(art) and len(ebay_title(art)) <= EBAY_TITLE_MAX
+    art.ebay_title_custom = "My own eBay title"
+    assert ebay_title(art) == "My own eBay title"
+    desc = full_description(art)
+    assert desc.startswith(SAMPLE["description"]) and "Size: 16 x 20 in" in desc and "signed by the artist" in desc
+    sa = listing_for(art, "saatchi")
+    assert sa["title"] == "Morning Tide" and sa["category"] == "Painting"
+    eb = dict(listing_for(art, "ebay")["specifics"])
+    assert eb["Medium"] == "Acrylic" and eb["Signed"] == "Yes"
 
 
-def test_fill_blanks_never_overwrites():
-    art = Artwork(**SAMPLE, etsy_title="Her own title")
-    filled = fill_blanks(art, template_drafts(art))
-    assert art.etsy_title == "Her own title"
-    assert "etsy_title" not in filled and "etsy_tags" in filled
+def test_fill_suggestions_never_overwrites():
+    art = Artwork(**{**SAMPLE, "tags": "my tag"})
+    changed = fill_suggestions(art)
+    assert art.description == SAMPLE["description"] and "description" not in changed
+    tags = split_list(art.tags)
+    assert tags[0] == "my tag" and len(tags) == ETSY_TAG_COUNT
+    blank = Artwork(title="Blue", medium="Oil", subject="sea")
+    fill_suggestions(blank, "Jane")
+    assert blank.description.startswith("Blue is an original oil painting by Jane.")
+
+
+def test_chatgpt_instructions():
+    art = Artwork(**SAMPLE, tags="ocean art, waves")
+    text = chatgpt_saatchi_instructions(art, "C:/Users/mom/OneDrive/ArtLister/data/photos/A0001/web", 2)
+    assert "Do NOT click the final Submit" in text and "Title: Morning Tide" in text
+    assert "Keywords: ocean art, waves" in text and SAMPLE["description"] in text
+    assert "None" not in text
 
 
 def test_full_flow(client, settings):
@@ -65,7 +78,7 @@ def test_full_flow(client, settings):
 
     files = [("photos", ("a.jpg", jpeg_bytes(4000, 3000), "image/jpeg")),
              ("photos", ("b.jpg", jpeg_bytes(), "image/jpeg"))]
-    r = client.post("/new", data={**SAMPLE, "etsy_title": "Typed by her", "action": "suggest"}, files=files,
+    r = client.post("/new", data={**SAMPLE, "tags": "typed by her", "action": "suggest"}, files=files,
                     follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/art/A0001?msg=")
 
@@ -78,31 +91,29 @@ def test_full_flow(client, settings):
 
     st = LocalStore(settings.data_path)
     art = st.get("A0001")
-    assert art.etsy_title == "Typed by her"  # suggestions never overwrite
-    assert len(split_list(art.etsy_tags)) == ETSY_TAG_COUNT
-    assert art.saatchi_category == "Painting"
+    tags = split_list(art.tags)
+    assert tags[0] == "typed by her" and len(tags) == ETSY_TAG_COUNT  # suggestions never overwrite
+    assert art.description == SAMPLE["description"]
 
     page = client.get("/art/A0001").text
-    assert "Upload to Etsy" in page and "Upload to Saatchi Art" in page
+    assert "Upload to Etsy" in page and "Upload to eBay" in page and "Copy instructions for ChatGPT" in page
+    assert "Morning Tide | Original Acrylic Painting" in page  # Etsy title preview
     assert client.get("/photos/A0001/01.jpg").status_code == 200
     assert client.get("/photos/A0001/01.jpg?download=1").headers["content-disposition"].startswith("attachment")
     assert client.get("/photos/A0001/..%2F..%2Fsecret").status_code == 404
 
     # Save edits
-    r = client.post("/art/A0001", data={"ebay_title": "Edited eBay title", "action": "save"}, follow_redirects=False)
+    r = client.post("/art/A0001", data={"ebay_title_custom": "Edited eBay title", "action": "save"}, follow_redirects=False)
     assert "msg=Saved" in r.headers["location"]
-    assert st.get("A0001").ebay_title == "Edited eBay title"
+    assert st.get("A0001").ebay_title_custom == "Edited eBay title"
+    assert "Edited eBay title" in client.get("/art/A0001").text
 
     # Etsy isn't connected yet: saves, then explains
-    r = client.post("/art/A0001", data={"etsy_title": "Newer", "action": "upload:etsy"}, follow_redirects=False)
+    r = client.post("/art/A0001", data={"title": "Morning Tide II", "action": "upload:etsy"}, follow_redirects=False)
     assert "error=" in r.headers["location"] and "connected" in r.headers["location"]
-    assert st.get("A0001").etsy_title == "Newer"
+    assert st.get("A0001").title == "Morning Tide II"
 
-    # Saatchi: helper page, then record it
-    r = client.post("/art/A0001", data={"action": "upload:saatchi"}, follow_redirects=False)
-    assert r.headers["location"] == "/art/A0001/upload/saatchi"
-    helper = client.get("/art/A0001/upload/saatchi").text
-    assert "Open Saatchi Art Studio" in helper and "Copy" in helper
+    # Saatchi: done in ChatGPT in Chrome, then recorded
     r = client.post("/art/A0001/platform/saatchi", data={"status": "listed", "link": "https://www.saatchiart.com/art/x"},
                     follow_redirects=False)
     art = st.get("A0001")

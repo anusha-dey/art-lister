@@ -13,10 +13,10 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__
 from .config import Settings, find_onedrive, load_settings, save_settings
-from .listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TITLE_MAX, fill_blanks, issues_for, split_list,
-                       suggest_drafts)
-from .models import (EDITABLE_FIELDS, PLATFORM_BY_KEY, PLATFORM_STATUS_LABELS, PLATFORMS, SAATCHI_CATEGORIES,
-                     Artwork)
+from .listings import (EBAY_TITLE_MAX, ETSY_TAG_COUNT, ETSY_TAG_MAX, ETSY_TITLE_MAX, auto_ebay_title,
+                       auto_etsy_title, chatgpt_saatchi_instructions, ebay_specifics, fill_suggestions, issues_for,
+                       split_list)
+from .models import EDITABLE_FIELDS, PLATFORM_BY_KEY, PLATFORM_STATUS_LABELS, PLATFORMS, Artwork
 from .photos import PhotoError, delete_photo, list_web_photos, make_primary, resolve_web_photo, save_upload
 from .secrets import has_secret
 from .storage import make_store, now_iso
@@ -27,8 +27,8 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 STATUS_LABELS = {"draft": "Not uploaded yet", "listed": "Uploaded", "sold": "Sold"}
 templates.env.globals.update(
     version=__version__, ETSY_TITLE_MAX=ETSY_TITLE_MAX, EBAY_TITLE_MAX=EBAY_TITLE_MAX,
-    ETSY_TAG_COUNT=ETSY_TAG_COUNT, split_list=split_list, STATUS_LABELS=STATUS_LABELS,
-    PLATFORMS=PLATFORMS, PLATFORM_STATUS_LABELS=PLATFORM_STATUS_LABELS, SAATCHI_CATEGORIES=SAATCHI_CATEGORIES,
+    ETSY_TAG_COUNT=ETSY_TAG_COUNT, ETSY_TAG_MAX=ETSY_TAG_MAX, split_list=split_list, STATUS_LABELS=STATUS_LABELS,
+    PLATFORMS=PLATFORMS, PLATFORM_STATUS_LABELS=PLATFORM_STATUS_LABELS,
 )
 
 
@@ -146,7 +146,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "issues": [] if is_new else issues_for(art, p.key),
                 "connected": platform_connected(p.key),
             })
-        return render(request, "edit.html", art=art, is_new=is_new, photos=photos, cards=cards, **extra)
+        previews = {
+            "etsy_auto": auto_etsy_title(art) if art.title else "",
+            "ebay_auto": auto_ebay_title(art) if art.title else "",
+            "ebay_specifics": ebay_specifics(art, S().artist.name),
+        }
+        web_folder = str(S().photos_path / art.id / "web") if not is_new else ""
+        chatgpt = "" if is_new else chatgpt_saatchi_instructions(art, web_folder, len(photos))
+        return render(request, "edit.html", art=art, is_new=is_new, photos=photos, cards=cards,
+                      previews=previews, chatgpt=chatgpt, **extra)
 
     @app.get("/new", response_class=HTMLResponse)
     def new_form(request: Request):
@@ -162,7 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         art = store().create(art)
         problems = await save_photos(art, photos)
         if form.get("action") == "suggest":
-            fill_blanks(art, suggest_drafts(art, S().artist.name))
+            fill_suggestions(art, S().artist.name)
         store().update(art)
         if problems:
             return redirect(f"/art/{art.id}", error=" ".join(problems))
@@ -185,11 +193,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         action = str(form.get("action", "save"))
 
         if action == "suggest":
-            filled = fill_blanks(art, suggest_drafts(art, S().artist.name))
+            changed = fill_suggestions(art, S().artist.name)
             store().update(art)
-            if filled:
-                return redirect(f"/art/{art_id}#platforms", msg=f"Filled in {len(filled)} empty field{'s' if len(filled) != 1 else ''}. Check them over, then Save.")
-            return redirect(f"/art/{art_id}#platforms", msg="Nothing to fill: every platform field already has text. Clear a field first if you want a fresh suggestion.")
+            if changed:
+                what = " and ".join({"description": "a starting description", "tags": "tags"}[c] for c in changed)
+                return redirect(f"/art/{art_id}#listing", msg=f"Added {what}. Change anything you like, then Save.")
+            return redirect(f"/art/{art_id}#listing", msg="Nothing to add: you already have a description and 13 tags.")
 
         store().update(art)
         if action.startswith("upload:"):
@@ -205,27 +214,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return redirect(f"/art/{art.id}?at={key}#upload-{key}",
                             error=f"Saved, but {p.name} needs a few things first: " + " ".join(i.message for i in problems))
         if not p.has_api:
-            return redirect(f"/art/{art.id}/upload/{key}")
+            return redirect(f"/art/{art.id}?at={key}#upload-{key}",
+                            error=f"{p.name} is uploaded with ChatGPT in Chrome. Copy the instructions below.")
         if not platform_connected(key):
             return redirect(f"/art/{art.id}?at={key}#upload-{key}",
                             error=f"Saved. {p.name} isn't connected yet, so I can't upload there. Connect it in Settings first.")
         # Phase 5 plugs the real Etsy/eBay draft creation in here.
         return redirect(f"/art/{art.id}?at={key}#upload-{key}", error=f"Saved. Uploading to {p.name} isn't built yet.")
-
-    # ---- Manual upload helper (sites without an API, e.g. Saatchi) ----
-    @app.get("/art/{art_id}/upload/{key}", response_class=HTMLResponse)
-    def manual_upload(request: Request, art_id: str, key: str):
-        art = store().get(art_id)
-        p = PLATFORM_BY_KEY.get(key)
-        if not art or not p:
-            return not_found()
-        photos = [ph.name for ph in list_web_photos(S().photos_path, art.id)]
-        fields = [(f, getattr(art, f)) for f in p.text_fields]
-        shared = [("Medium", art.medium), ("Surface", art.surface), ("Width", art.width), ("Height", art.height),
-                  ("Depth", art.depth), ("Units", art.units), ("Year", art.year), ("Price", art.price),
-                  ("Framed", "Yes" if art.framed == "Y" else "No")]
-        return render(request, "manual_upload.html", art=art, p=p, photos=photos, fields=fields,
-                      shared=[s for s in shared if s[1]])
 
     # ---- Record where it's uploaded ----
     @app.post("/art/{art_id}/platform/{key}")
@@ -240,8 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return redirect(f"/art/{art_id}", error="That status isn't allowed.")
         link = str(form.get("link", "")).strip()
         if link and not link.startswith(("https://", "http://")):
-            return redirect(f"/art/{art_id}/upload/{key}" if not p.has_api else f"/art/{art_id}",
-                            error="The link should start with https://")
+            return redirect(f"/art/{art_id}?at={key}#upload-{key}", error="The link should start with https://")
         setattr(art, f"{key}_status", status)
         if link or not status:
             setattr(art, p.link_field, link)

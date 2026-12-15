@@ -1,15 +1,16 @@
 # Art Lister
 
-A small app that runs on your own computer. Add an artwork once (photos, details, and the listing text for each site), save it, then click **Upload to Etsy / Upload to eBay / Upload to Saatchi Art**. It keeps track of where every piece is uploaded. Etsy and eBay will upload directly as drafts once connected; Saatchi has no app access, so its button opens a copy-and-paste helper.
+A small app that runs on your own computer. Add an artwork once (photos, details, one description, one set of tags) and save it. Each site's version is built from that: the Etsy title (≤140), eBay title (≤80) and eBay item details are generated, with an optional custom title per site. Then click **Upload to Etsy** or **Upload to eBay** (drafts; publishing happens on the site). Saatchi Art has no app access, so its card copies ready-made instructions for **ChatGPT in Chrome**. The app tracks the status and link of every piece on every site.
 
 It runs only on this computer (`http://localhost:8765`) and never publishes anything without you.
 
 ## For the artist: everyday use
 
 1. Double-click **Art Lister** on the desktop. Your browser opens to the app.
-2. Click **+ Add new art**. Add photos, fill in the details and the text for each site (or click **Fill empty fields from the details**), then click **Save**.
-3. In the **Upload** section, click **Upload to Etsy**, **Upload to eBay** or **Upload to Saatchi Art**. Each one saves first.
-4. Each site shows its status (Not uploaded / Draft on site / Live / Sold here), and the home page shows it for every artwork.
+2. Click **+ Add new art**. Add photos, the details, a description and tags (or click **Suggest a description and tags**), then click **Save**.
+3. Check **How it will look on each site**. Change a title only if you want to.
+4. Now or any time later (open the piece from **My art**): click **Upload to Etsy** or **Upload to eBay**. For Saatchi, click **Copy instructions for ChatGPT**, paste them into ChatGPT in Chrome, and add the photos when it asks.
+5. Under **Where it's listed**, record Saatchi (or anything you listed yourself) with its link.
 
 Keep the small black window open while you use the app. Close it when you're done.
 
@@ -21,7 +22,7 @@ Keep the small black window open while you use the app. Close it when you're don
 |---|---|---|
 | 1 | Skeleton, settings, start scripts | ✅ |
 | 2 | Inventory (local file or Google Sheet) + photo upload | ✅ |
-| 3 | One form with per-site fields, checks, per-site upload buttons + status tracking, Saatchi copy helper | ✅ |
+| 3 | One form (single title/description/tags → generated per-site versions), checks, upload buttons, per-site status tracking, ChatGPT-in-Chrome instructions for Saatchi | ✅ |
 | 4 | Connect Etsy / eBay (one-time OAuth) | next |
 | 5 | Create Etsy / eBay drafts | |
 | 6 | Mark sold → end other listings | |
@@ -52,7 +53,7 @@ To keep dev data separate from hers, set `ART_LISTER_HOME` to a scratch folder. 
 | Etsy/eBay keys and sign-in tokens | OS keychain (Windows Credential Manager), service `art-lister` | no |
 | Photos + `inventory.json` | `<OneDrive>\ArtLister\data\` (auto-detected; falls back to `~/ArtLister/data`) | **yes, OneDrive** |
 
-Per-site tracking columns in the sheet: `Etsy status`, `Etsy uploaded`, `Etsy link` (same for eBay and Saatchi). Status values: blank (not uploaded), `draft`, `listed`, `ended`, `sold`. The overall `Status` column is worked out from these.
+Sheet columns: one `Title`, `Description`, `Tags`; optional `Etsy title (custom)` / `eBay title (custom)` (blank = automatic). Per-site tracking: `Etsy status`, `Etsy uploaded`, `Etsy link` (same for eBay and Saatchi). Status values: blank (not uploaded), `draft`, `listed`, `ended`, `sold`. The overall `Status` column is worked out from these.
 
 Photos are stored as `photos/<ID>/original/NN.ext` (untouched upload) and `photos/<ID>/web/NN.jpg` (rotated upright, max 3000px, metadata and GPS location removed). The web copies are what get sent to marketplaces.
 

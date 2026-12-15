@@ -7,7 +7,6 @@
   {% if not is_new %}<span class="muted">#{{ art.id }}</span>{% endif %}
 </div>
 
-{# Photos for an existing artwork are managed outside the main form (they upload right away). #}
 {% if not is_new %}
 <section class="panel">
   <h2>Photos</h2>
@@ -49,63 +48,73 @@
   {% endif %}
 
   <section class="panel">
-    <h2>About the piece</h2>
-    <p class="muted">Used by every site.</p>
+    <h2>The artwork</h2>
     {% include "_fields.html" %}
   </section>
 
-  <section class="panel" id="platforms">
+  <section class="panel" id="listing">
     <div class="row-between">
-      <h2>Listing text for each site</h2>
-      <button class="btn" type="submit" name="action" value="suggest" formnovalidate>Fill empty fields from the details</button>
+      <h2>Description and tags</h2>
+      <button class="btn" type="submit" name="action" value="suggest" formnovalidate>Suggest a description and tags</button>
     </div>
-    <p class="muted">Type your own, or use the button to fill in any empty boxes from the details above. It never changes text you've already written.</p>
-
-    <h3 class="site">Etsy</h3>
-    <label class="full">Title <span class="counter" data-max="{{ ETSY_TITLE_MAX }}"></span>
-      <input name="etsy_title" value="{{ art.etsy_title }}" data-count>
+    <p class="muted">Written once, used on every site. The suggest button only fills what's empty; it never changes your words.</p>
+    <label class="full">Description <span class="muted">(in your own words: what it shows, what inspired it, how it feels)</span>
+      <textarea name="description" rows="6">{{ art.description }}</textarea>
     </label>
-    <label class="full">Tags <span class="muted">(separate with commas; up to {{ ETSY_TAG_COUNT }}, each 20 letters or less)</span>
+    <p class="muted small">Etsy and eBay automatically add a “Details” list after your description (medium, size, year, framed, signed).</p>
+    <label class="full">Tags <span class="muted">(separate with commas; up to {{ ETSY_TAG_COUNT }}, each {{ ETSY_TAG_MAX }} letters or less)</span>
       <span class="counter" data-tags="{{ ETSY_TAG_COUNT }}"></span>
-      <textarea name="etsy_tags" rows="2" data-tagcount>{{ art.etsy_tags }}</textarea>
-    </label>
-    <label class="full">Description
-      <textarea name="etsy_description" rows="7">{{ art.etsy_description }}</textarea>
-    </label>
-
-    <h3 class="site">eBay</h3>
-    <label class="full">Title <span class="counter" data-max="{{ EBAY_TITLE_MAX }}"></span>
-      <input name="ebay_title" value="{{ art.ebay_title }}" data-count>
-    </label>
-    <label class="full">Item details <span class="muted">(one per line, like "Medium: Acrylic")</span>
-      <textarea name="ebay_specifics" rows="5">{{ art.ebay_specifics }}</textarea>
-    </label>
-    <label class="full">Description
-      <textarea name="ebay_description" rows="7">{{ art.ebay_description }}</textarea>
-    </label>
-
-    <h3 class="site">Saatchi Art</h3>
-    <div class="cols">
-      <label>Title <input name="saatchi_title" value="{{ art.saatchi_title }}"></label>
-      <label>Category
-        <select name="saatchi_category">
-          <option value="" {{ 'selected' if not art.saatchi_category }}>Choose…</option>
-          {% for c in SAATCHI_CATEGORIES %}<option {{ 'selected' if art.saatchi_category == c }}>{{ c }}</option>{% endfor %}
-        </select>
-      </label>
-    </div>
-    <label class="full">Keywords <span class="muted">(separate with commas)</span>
-      <input name="saatchi_keywords" value="{{ art.saatchi_keywords }}">
-    </label>
-    <label class="full">Description
-      <textarea name="saatchi_description" rows="6">{{ art.saatchi_description }}</textarea>
+      <textarea name="tags" rows="2" data-tagcount>{{ art.tags }}</textarea>
     </label>
   </section>
 
   {% if not is_new %}
+  <section class="panel" id="sites">
+    <h2>How it will look on each site</h2>
+    <p class="muted">Made for you from the details above (updates when you save). Change a title only if you want to.</p>
+
+    <div class="preview-row">
+      <div class="preview-label">Etsy title</div>
+      <div>
+        <div class="preview-value">{{ art.etsy_title_custom or previews.etsy_auto }}</div>
+        <details {% if art.etsy_title_custom %}open{% endif %}>
+          <summary class="small">Use my own Etsy title</summary>
+          <label class="full">Leave empty to use the automatic one <span class="counter" data-max="{{ ETSY_TITLE_MAX }}"></span>
+            <input name="etsy_title_custom" value="{{ art.etsy_title_custom }}" placeholder="{{ previews.etsy_auto }}" data-count>
+          </label>
+        </details>
+      </div>
+    </div>
+
+    <div class="preview-row">
+      <div class="preview-label">eBay title</div>
+      <div>
+        <div class="preview-value">{{ art.ebay_title_custom or previews.ebay_auto }}</div>
+        <details {% if art.ebay_title_custom %}open{% endif %}>
+          <summary class="small">Use my own eBay title</summary>
+          <label class="full">Leave empty to use the automatic one <span class="counter" data-max="{{ EBAY_TITLE_MAX }}"></span>
+            <input name="ebay_title_custom" value="{{ art.ebay_title_custom }}" placeholder="{{ previews.ebay_auto }}" data-count>
+          </label>
+        </details>
+      </div>
+    </div>
+
+    <div class="preview-row">
+      <div class="preview-label">eBay item details</div>
+      <div class="preview-value small">
+        {% for k, v in previews.ebay_specifics %}<div><strong>{{ k }}:</strong> {{ v }}</div>{% endfor %}
+      </div>
+    </div>
+
+    <div class="preview-row">
+      <div class="preview-label">Saatchi Art</div>
+      <div class="preview-value small">Your title, your description, and your first 10 tags as keywords.</div>
+    </div>
+  </section>
+
   <section class="panel" id="upload">
     <h2>Upload</h2>
-    <p class="muted">Each button saves your changes first. Nothing goes live until you publish it on the site.</p>
+    <p class="muted">Each button saves your changes first. Etsy and eBay get a draft; nothing goes live until you publish it there.</p>
     <div class="upload-grid">
       {% for c in cards %}
       <div class="upload-card status-{{ c.status or 'none' }}" id="upload-{{ c.p.key }}">
@@ -117,25 +126,26 @@
           {% if msg %}<div class="flash ok small" role="status">{{ msg }}</div>{% endif %}
           {% if error %}<div class="flash bad small" role="alert">{{ error }}</div>{% endif %}
         {% endif %}
-        {% if c.uploaded_at %}<div class="muted">Since {{ c.uploaded_at | short_date }}</div>{% endif %}
+        {% if c.uploaded_at %}<div class="muted small">Since {{ c.uploaded_at | short_date }}</div>{% endif %}
         {% if c.link %}<div><a href="{{ c.link }}" target="_blank" rel="noopener">View on {{ c.p.name }} ↗</a></div>{% endif %}
 
         {% set errs = c.issues | selectattr("level", "equalto", "error") | list %}
-        {% if errs %}
+        {% if errs and not c.status %}
           <ul class="issues small">{% for i in errs %}<li class="error">{{ i.message }}</li>{% endfor %}</ul>
         {% endif %}
 
-        {% if not c.status %}
-          <button class="btn btn-primary upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}"
-            {% if errs %}disabled title="Fix the items above first"{% endif %}>
-            Upload to {{ c.p.name }}
-          </button>
-          {% if c.p.has_api and not c.connected %}<div class="muted small">Not connected yet. <a href="/settings">Connect in Settings</a></div>{% endif %}
-          {% if not c.p.has_api %}<div class="muted small">Opens a step-by-step helper</div>{% endif %}
+        {% if c.p.has_api %}
+          {% if not c.status %}
+            <button class="btn btn-primary upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}"
+              {% if errs %}disabled title="Fix the items above first"{% endif %}>Upload to {{ c.p.name }}</button>
+            {% if not c.connected %}<div class="muted small">Not connected yet. <a href="/settings">Connect in Settings</a></div>{% endif %}
+          {% else %}
+            <button class="btn upload-btn" type="button" disabled>Uploaded ✓</button>
+          {% endif %}
         {% else %}
-          <button class="btn upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}" {% if c.p.has_api %}disabled title="Already uploaded"{% endif %}>
-            {{ "Open upload helper again" if not c.p.has_api else "Uploaded ✓" }}
-          </button>
+          {% if not c.status %}<div class="muted small">Uploaded with <strong>ChatGPT in Chrome</strong>. Copy the instructions, paste them into ChatGPT in Chrome, and add the photos when it asks. Then record it under “Where it's listed”.</div>{% endif %}
+          <textarea class="hidden-copy" data-copy-src readonly>{{ chatgpt }}</textarea>
+          <button class="btn {{ 'btn-primary' if not c.status }} upload-btn" type="button" data-copy {% if errs %}disabled title="Fix the items above first"{% endif %}>Copy instructions for ChatGPT</button>
         {% endif %}
       </div>
       {% endfor %}
@@ -150,21 +160,19 @@
 </form>
 
 {% if not is_new %}
-<section class="panel">
-  <details>
-    <summary><strong>Already listed somewhere? Record it here</strong></summary>
-    <p class="muted">Use this if you listed it yourself, or to change its status on a site.</p>
-    {% for c in cards %}
-    <form method="post" action="/art/{{ art.id }}/platform/{{ c.p.key }}" class="form record-row">
-      <strong>{{ c.p.name }}</strong>
-      <select name="status">
-        {% for k, label in PLATFORM_STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if c.status == k }}>{{ label }}</option>{% endfor %}
-      </select>
-      <input name="link" value="{{ c.link }}" placeholder="Link to the listing (optional)">
-      <button class="btn" type="submit">Update</button>
-    </form>
-    {% endfor %}
-  </details>
+<section class="panel" id="record">
+  <h2>Where it's listed</h2>
+  <p class="muted">Update this after ChatGPT finishes on Saatchi, or if you listed or sold it somewhere yourself.</p>
+  {% for c in cards %}
+  <form method="post" action="/art/{{ art.id }}/platform/{{ c.p.key }}" class="form record-row">
+    <strong>{{ c.p.name }}</strong>
+    <select name="status">
+      {% for k, label in PLATFORM_STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if c.status == k }}>{{ label }}</option>{% endfor %}
+    </select>
+    <input name="link" value="{{ c.link }}" placeholder="Link to the listing (optional)">
+    <button class="btn" type="submit">Update</button>
+  </form>
+  {% endfor %}
 </section>
 {% endif %}
 {% endblock %}

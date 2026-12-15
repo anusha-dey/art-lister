@@ -24,33 +24,25 @@ class Artwork:
     subject: str = ""  # e.g. "Ocean, waves"
     style: str = ""  # e.g. "Abstract", "Impressionist"
     colors: str = ""  # main colors
-    story: str = ""  # her own words about the piece
-    keywords: str = ""
-    status: str = "draft"  # overall, worked out from the platforms: draft / listed / sold
+    description: str = ""  # her words about the piece; used on every site
+    tags: str = ""  # comma-separated, up to 13 (Etsy tags; first 10 are Saatchi keywords)
+    status: str = "draft"  # overall, worked out from the sites: draft / listed / sold
     photo_folder: str = ""
     photo_files: str = ""  # "|"-separated absolute paths of web-size photos, in order
     # ---- Etsy ----
-    etsy_title: str = ""
-    etsy_tags: str = ""  # comma-separated
-    etsy_description: str = ""
+    etsy_title_custom: str = ""  # blank = build the Etsy title automatically
     etsy_status: str = ""  # "" not uploaded / draft / listed / ended / sold
     etsy_uploaded_at: str = ""
     etsy_listing_id: str = ""
     etsy_link: str = ""
     # ---- eBay ----
-    ebay_title: str = ""
-    ebay_description: str = ""
-    ebay_specifics: str = ""  # "Name: value" per line
+    ebay_title_custom: str = ""  # blank = build the eBay title automatically
     ebay_status: str = ""
     ebay_uploaded_at: str = ""
     ebay_sku: str = ""
     ebay_offer_id: str = ""
     ebay_link: str = ""
-    # ---- Saatchi Art ----
-    saatchi_title: str = ""
-    saatchi_category: str = ""  # Painting / Drawing / Photography / ...
-    saatchi_description: str = ""
-    saatchi_keywords: str = ""  # comma-separated
+    # ---- Saatchi Art (uploaded by ChatGPT in Chrome; tracked here) ----
     saatchi_status: str = ""
     saatchi_uploaded_at: str = ""
     saatchi_link: str = ""
@@ -99,18 +91,14 @@ class Artwork:
 class Platform:
     key: str
     name: str
-    text_fields: tuple[str, ...]  # editable listing fields for this platform
     link_field: str
-    has_api: bool  # True: the app uploads directly; False: copy helper + mark as uploaded
-    upload_url: str = ""  # where she uploads by hand when there is no API
+    has_api: bool  # True: the app uploads directly; False: done in the browser (ChatGPT in Chrome)
 
 
 PLATFORMS = (
-    Platform("etsy", "Etsy", ("etsy_title", "etsy_tags", "etsy_description"), "etsy_link", True),
-    Platform("ebay", "eBay", ("ebay_title", "ebay_specifics", "ebay_description"), "ebay_link", True),
-    Platform("saatchi", "Saatchi Art",
-             ("saatchi_title", "saatchi_category", "saatchi_keywords", "saatchi_description"),
-             "saatchi_link", False, "https://www.saatchiart.com/studio"),
+    Platform("etsy", "Etsy", "etsy_link", True),
+    Platform("ebay", "eBay", "ebay_link", True),
+    Platform("saatchi", "Saatchi Art", "saatchi_link", False),
 )
 PLATFORM_BY_KEY = {p.key: p for p in PLATFORMS}
 
@@ -122,7 +110,6 @@ PLATFORM_STATUS_LABELS = {
     "sold": "Sold here",
 }
 
-SAATCHI_CATEGORIES = ["Painting", "Drawing", "Photography", "Printmaking", "Mixed Media", "Collage", "Sculpture"]
 
 
 FIELD_NAMES = [f.name for f in fields(Artwork)]
@@ -145,30 +132,22 @@ HEADERS = {
     "subject": "Subject",
     "style": "Style",
     "colors": "Colors",
-    "story": "Story",
-    "keywords": "Keywords",
+    "description": "Description",
+    "tags": "Tags",
     "status": "Status",
     "photo_folder": "Photo folder",
     "photo_files": "Photo files",
-    "etsy_title": "Etsy title",
-    "etsy_tags": "Etsy tags",
-    "etsy_description": "Etsy description",
+    "etsy_title_custom": "Etsy title (custom)",
     "etsy_status": "Etsy status",
     "etsy_uploaded_at": "Etsy uploaded",
     "etsy_listing_id": "Etsy listing ID",
     "etsy_link": "Etsy link",
-    "ebay_title": "eBay title",
-    "ebay_description": "eBay description",
-    "ebay_specifics": "eBay item specifics",
+    "ebay_title_custom": "eBay title (custom)",
     "ebay_status": "eBay status",
     "ebay_uploaded_at": "eBay uploaded",
     "ebay_sku": "eBay SKU",
     "ebay_offer_id": "eBay offer ID",
     "ebay_link": "eBay link",
-    "saatchi_title": "Saatchi title",
-    "saatchi_category": "Saatchi category",
-    "saatchi_description": "Saatchi description",
-    "saatchi_keywords": "Saatchi keywords",
     "saatchi_status": "Saatchi status",
     "saatchi_uploaded_at": "Saatchi uploaded",
     "saatchi_link": "Saatchi link",
@@ -181,12 +160,9 @@ HEADERS = {
 assert list(HEADERS) == FIELD_NAMES, "HEADERS must cover every Artwork field in order"
 HEADER_TO_FIELD = {v: k for k, v in HEADERS.items()}
 
-# Shared fields on the form.
-FORM_FIELDS = [
-    "title", "year", "medium", "surface", "width", "height", "depth", "units",
-    "framed", "signed", "kind", "price", "subject", "style", "colors", "story", "keywords", "notes",
-]
-# Platform listing fields on the form.
-DRAFT_FIELDS = [f for p in PLATFORMS for f in p.text_fields]
 # Everything the main form saves.
-EDITABLE_FIELDS = FORM_FIELDS + DRAFT_FIELDS
+EDITABLE_FIELDS = [
+    "title", "year", "medium", "surface", "width", "height", "depth", "units",
+    "framed", "signed", "kind", "price", "subject", "style", "colors", "description", "tags", "notes",
+    "etsy_title_custom", "ebay_title_custom",
+]

@@ -88,11 +88,19 @@
   // Copy buttons
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var text = btn.parentElement.querySelector("[data-copy-src]").textContent;
-      navigator.clipboard.writeText(text).then(function () {
-        btn.textContent = "Copied ✓"; btn.classList.add("copied");
-        setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 2000);
-      });
+      var src = btn.parentElement.querySelector("[data-copy-src]");
+      var text = src.value !== undefined ? src.value : src.textContent;
+      var done = function () {
+        btn.dataset.label = btn.dataset.label || btn.textContent;
+        btn.textContent = "Copied ✓ Now paste into ChatGPT"; btn.classList.add("copied");
+        var label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+        setTimeout(function () { btn.textContent = label; btn.classList.remove("copied"); }, 2500);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done);
+      } else { // fallback
+        src.select && src.select(); document.execCommand("copy"); done();
+      }
     });
   });
 

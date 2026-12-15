@@ -110,3 +110,9 @@ h3.site:first-of-type { border-top: 0; padding-top: 0; }
 .copyvalue { white-space: pre-wrap; background: #fcfbfa; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; max-height: 12rem; overflow: auto; }
 .btn.copied { background: #e7f5ed; border-color: var(--ok); color: var(--ok); }
 @media (max-width: 640px) { .record-row, .copyrow { grid-template-columns: 1fr; } }
+.preview-row { display: grid; grid-template-columns: 150px 1fr; gap: .9rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.preview-row:first-of-type { border-top: 0; }
+.preview-label { font-weight: 600; }
+.preview-value { background: #fcfbfa; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .65rem; }
+.hidden-copy { position: absolute; left: -9999px; width: 1px; height: 1px; }
+@media (max-width: 640px) { .preview-row { grid-template-columns: 1fr; } }
