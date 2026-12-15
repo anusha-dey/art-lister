@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Secrets and per-machine files: never commit these
+.env
+*.env
+secrets*
+service-account*.json
+settings.json
+
+# Local data (photos, inventory) lives outside the repo, but just in case
+data/

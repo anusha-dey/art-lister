@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Add new art · Art Lister{% endblock %}
+{% block content %}
+<h1>Add new art</h1>
+<form method="post" action="/new" enctype="multipart/form-data" class="form">
+  <section class="panel">
+    <h2>1. Photos</h2>
+    <p class="muted">Drag photos here, or tap to choose. Put the best one first. A photo of it on a wall is great too.</p>
+    <label class="dropzone" data-dropzone>
+      <input type="file" name="photos" accept="image/*,.heic,.heif" multiple>
+      <span>Drop photos here or <u>choose photos</u></span>
+    </label>
+    <div class="previews" data-previews></div>
+  </section>
+
+  <section class="panel">
+    <h2>2. About the piece</h2>
+    {% include "_fields.html" %}
+  </section>
+
+  <div class="actions">
+    <button class="btn btn-primary btn-big" type="submit" data-busy="Saving…">Save</button>
+    <a class="btn" href="/">Cancel</a>
+  </div>
+</form>
+{% endblock %}
