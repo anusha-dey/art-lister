@@ -1,0 +1,158 @@
+"""End-to-end check of the browser extension against mock Etsy/eBay listing forms.
+
+Runs the real app on localhost:8765 with a throwaway art folder, loads the extension
+into Chromium, serves tests/extension/mock_form.html at Etsy's and eBay's new-listing
+addresses, clicks "Fill this listing" and checks what the form received.
+
+    python scripts/test_extension.py [--shots DIR]
+
+Needs: pip install playwright && playwright install chromium
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def start_app(art_folder: Path):
+    import uvicorn
+
+    from art_lister.app import create_app
+    from art_lister.config import Settings
+
+    s = Settings(art_folder=str(art_folder), artist_name="Jane Doe")
+    s.photos_path.mkdir(parents=True, exist_ok=True)
+    server = uvicorn.Server(uvicorn.Config(create_app(s), host="127.0.0.1", port=8765, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(50):
+        if server.started:
+            return server
+        time.sleep(0.1)
+    raise RuntimeError("app didn't start")
+
+
+def add_sample():
+    import httpx
+    from PIL import Image
+
+    def jpg(color):
+        b = io.BytesIO()
+        Image.new("RGB", (1600, 2000), color).save(b, "JPEG")
+        return b.getvalue()
+
+    data = dict(title="Morning Tide", medium="Acrylic", surface="Stretched canvas", year="2026", width="16",
+                height="20", units="in", price="450", kind="Original", framed="N", signed="Y",
+                subject="ocean, waves, sunrise", style="Impressionist", colors="blue, gold",
+                description="Painted after a dawn walk on the beach, when the water turned gold.", action="suggest")
+    files = [("photos", ("a.jpg", jpg((20, 60, 120)), "image/jpeg")), ("photos", ("b.jpg", jpg((200, 160, 60)), "image/jpeg"))]
+    r = httpx.post("http://127.0.0.1:8765/new", data=data, files=files, headers={"origin": "http://127.0.0.1:8765"})
+    assert r.status_code == 303, r.text
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shots", default="")
+    args = ap.parse_args()
+    shots = Path(args.shots) if args.shots else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+
+    from playwright.sync_api import sync_playwright
+
+    tmp = Path(tempfile.mkdtemp(prefix="artlister-ext-"))
+    os.environ["ART_LISTER_HOME"] = str(tmp / "home")
+    start_app(tmp / "Art Lister")
+    add_sample()
+    mock = (ROOT / "tests" / "extension" / "mock_form.html").read_text()
+    ext = str(ROOT / "extension")
+    failures = []
+
+    def check(cond, what):
+        print(("PASS " if cond else "FAIL ") + what)
+        if not cond:
+            failures.append(what)
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            str(tmp / "profile"), headless=True, channel="chromium",
+            args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"],
+            viewport={"width": 1200, "height": 900})
+        for host in ("https://www.etsy.com/**", "https://www.ebay.com/**"):
+            ctx.route(host, lambda route: route.fulfill(status=200, content_type="text/html", body=mock))
+        page = ctx.new_page()
+
+        # ---- Etsy ----
+        page.goto("https://www.etsy.com/your/shops/me/listing-editor/create")
+        page.wait_for_selector("text=Fill this listing", timeout=15000)
+        if shots:
+            page.screenshot(path=str(shots / "ext-1-card.png"))
+        page.click("text=Fill this listing")
+        page.wait_for_selector("text=Filled:", timeout=15000)
+        st = page.evaluate("window.formState")
+        print(json.dumps({k: v for k, v in st.items() if k != "description"}, indent=1))
+        check(st.get("title", "").startswith("Morning Tide | Original Acrylic Painting"), "Etsy title")
+        check(st.get("who") == "i_did" and st.get("what") == "finished" and st.get("when") == "2020_2026", "Etsy who/what/when")
+        check(st.get("description", "").startswith("Painted after a dawn walk") and "Details" in st.get("description", ""), "Etsy description")
+        check(st.get("price") == "450" and st.get("quantity") == "1", "Etsy price + quantity")
+        check(len(st.get("tags", [])) == 13, "Etsy 13 tags")
+        check(st.get("materials") == ["Acrylic", "Stretched canvas"], "Etsy materials")
+        check(st.get("photos") == 2 and st.get("photoNames") == ["A0001-01.jpg", "A0001-02.jpg"], "Etsy photos attached")
+        check(st.get("published") is False, "never clicks Publish")
+        if shots:
+            page.screenshot(path=str(shots / "ext-2-filled.png"), full_page=True)
+
+        page.fill("[data-link]", "https://www.etsy.com/listing/123456/morning-tide")
+        page.click("text=Mark as listed")
+        page.wait_for_selector("text=Saved in Art Lister", timeout=10000)
+        import httpx
+        sites = httpx.get("http://127.0.0.1:8765/api/artworks", headers={"origin": "chrome-extension://x"}).json()["artworks"][0]["sites"]
+        check(sites["etsy"] == {"status": "listed", "link": "https://www.etsy.com/listing/123456/morning-tide"}, "Mark as listed saved")
+        if shots:
+            page.screenshot(path=str(shots / "ext-3-marked.png"))
+
+        # Minimize + remembers
+        page.click("[aria-label='Make smaller']")
+        page.wait_for_selector("text=Art Lister", timeout=5000)
+
+        # ---- eBay ----
+        page2 = ctx.new_page()
+        page2.goto("https://www.ebay.com/sl/list?mode=AddItem")
+        page2.wait_for_selector("#art-lister-card-host", state="attached", timeout=15000)
+        time.sleep(0.5)
+        if page2.locator("button.tab").count():  # remembered as minimized from the Etsy tab
+            page2.click("button.tab")
+        page2.wait_for_selector("text=Fill this listing", timeout=15000)
+        page2.click("text=Fill this listing")
+        page2.wait_for_selector("text=Filled:", timeout=15000)
+        st2 = page2.evaluate("window.formState")
+        check(st2.get("title", "").startswith("Original Morning Tide") and len(st2["title"]) <= 80, "eBay title ≤ 80")
+        check(st2.get("Medium") == "Acrylic" and st2.get("Style") == "Impressionist", "eBay item specifics")
+        check(st2.get("tags") == [], "eBay: no Etsy tags")
+        check(st2.get("photos") == 2, "eBay photos attached")
+        if shots:
+            page2.screenshot(path=str(shots / "ext-4-ebay.png"), full_page=True)
+
+        # A page that isn't a listing form gets no card
+        page3 = ctx.new_page()
+        page3.goto("https://www.etsy.com/your/shops/me/dashboard")
+        time.sleep(1.5)
+        check(page3.locator("#art-lister-card-host").count() == 0, "no card on non-listing pages")
+        ctx.close()
+
+    print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

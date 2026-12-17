@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Art Lister</title>
+  <style>
+    body { margin: 0; width: 280px; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #222; }
+    main { padding: 14px; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .status { border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px; }
+    .ok { background: #e7f5ed; color: #1f7a4a; } .bad { background: #fbe9e7; color: #b3261e; }
+    button, a.btn { display: block; width: 100%; box-sizing: border-box; text-align: center; border: 1px solid #7a4fd8; background: #7a4fd8;
+      color: #fff; font: inherit; font-weight: 600; padding: 8px; border-radius: 10px; cursor: pointer; margin-top: 6px; text-decoration: none; }
+    .secondary { background: #fff !important; color: #5b37b8 !important; }
+    p { margin: 6px 0; color: #6b6560; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>🎨 Art Lister</h1>
+    <div id="status" class="status">Checking…</div>
+    <button id="show">Show the card on this page</button>
+    <a class="btn secondary" href="http://localhost:8765/" target="_blank" rel="noopener">Open Art Lister</a>
+    <p>The card appears by itself on new Etsy, eBay and Saatchi Art listings. Use the button above if it doesn't.</p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
