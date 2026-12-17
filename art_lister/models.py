@@ -1,4 +1,4 @@
-"""The artwork record, the sheet columns it maps to, and the platforms it's listed on."""
+"""The artwork record, its field labels, and the sites it's listed on."""
 
 from __future__ import annotations
 
@@ -27,22 +27,18 @@ class Artwork:
     description: str = ""  # her words about the piece; used on every site
     tags: str = ""  # comma-separated, up to 13 (Etsy tags; first 10 are Saatchi keywords)
     status: str = "draft"  # overall, worked out from the sites: draft / listed / sold
-    photo_folder: str = ""
-    photo_files: str = ""  # "|"-separated absolute paths of web-size photos, in order
+    photo_names: str = ""  # "|"-separated file names in Photos/<ID>/, in order (01.jpg = main)
     # ---- Etsy ----
     etsy_title_custom: str = ""  # blank = build the Etsy title automatically
     etsy_status: str = ""  # "" not uploaded / draft / listed / ended / sold
     etsy_uploaded_at: str = ""
-    etsy_listing_id: str = ""
     etsy_link: str = ""
     # ---- eBay ----
     ebay_title_custom: str = ""  # blank = build the eBay title automatically
     ebay_status: str = ""
     ebay_uploaded_at: str = ""
-    ebay_sku: str = ""
-    ebay_offer_id: str = ""
     ebay_link: str = ""
-    # ---- Saatchi Art (uploaded by ChatGPT in Chrome; tracked here) ----
+    # ---- Saatchi Art ----
     saatchi_status: str = ""
     saatchi_uploaded_at: str = ""
     saatchi_link: str = ""
@@ -63,7 +59,7 @@ class Artwork:
 
     @property
     def photos(self) -> list[str]:
-        return [p for p in self.photo_files.split("|") if p]
+        return [p for p in self.photo_names.split("|") if p]
 
     @property
     def size_text(self) -> str:
@@ -92,13 +88,12 @@ class Platform:
     key: str
     name: str
     link_field: str
-    has_api: bool  # True: the app uploads directly; False: done in the browser (ChatGPT in Chrome)
 
 
 PLATFORMS = (
-    Platform("etsy", "Etsy", "etsy_link", True),
-    Platform("ebay", "eBay", "ebay_link", True),
-    Platform("saatchi", "Saatchi Art", "saatchi_link", False),
+    Platform("etsy", "Etsy", "etsy_link"),
+    Platform("ebay", "eBay", "ebay_link"),
+    Platform("saatchi", "Saatchi Art", "saatchi_link"),
 )
 PLATFORM_BY_KEY = {p.key: p for p in PLATFORMS}
 
@@ -114,7 +109,7 @@ PLATFORM_STATUS_LABELS = {
 
 FIELD_NAMES = [f.name for f in fields(Artwork)]
 
-# Human-friendly column headers for the spreadsheet, in order.
+# Human-friendly field labels, in order.
 HEADERS = {
     "id": "ID",
     "title": "Title",
@@ -135,18 +130,14 @@ HEADERS = {
     "description": "Description",
     "tags": "Tags",
     "status": "Status",
-    "photo_folder": "Photo folder",
-    "photo_files": "Photo files",
+    "photo_names": "Photos",
     "etsy_title_custom": "Etsy title (custom)",
     "etsy_status": "Etsy status",
     "etsy_uploaded_at": "Etsy uploaded",
-    "etsy_listing_id": "Etsy listing ID",
     "etsy_link": "Etsy link",
     "ebay_title_custom": "eBay title (custom)",
     "ebay_status": "eBay status",
     "ebay_uploaded_at": "eBay uploaded",
-    "ebay_sku": "eBay SKU",
-    "ebay_offer_id": "eBay offer ID",
     "ebay_link": "eBay link",
     "saatchi_status": "Saatchi status",
     "saatchi_uploaded_at": "Saatchi uploaded",

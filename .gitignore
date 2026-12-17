@@ -10,7 +10,8 @@ dist/
 # Secrets and per-machine files: never commit these
 .env
 *.env
-secrets*
+secrets.env
+*.secret
 service-account*.json
 settings.json
 

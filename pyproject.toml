@@ -10,9 +10,6 @@ dependencies = [
     "python-multipart>=0.0.9",
     "pillow>=10.0",
     "pillow-heif>=0.16",
-    "keyring>=24.0",
-    "gspread>=6.0",
-    "google-auth>=2.20",
 ]
 
 [project.optional-dependencies]

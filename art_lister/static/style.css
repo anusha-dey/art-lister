@@ -116,3 +116,6 @@ h3.site:first-of-type { border-top: 0; padding-top: 0; }
 .preview-value { background: #fcfbfa; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .65rem; }
 .hidden-copy { position: absolute; left: -9999px; width: 1px; height: 1px; }
 @media (max-width: 640px) { .preview-row { grid-template-columns: 1fr; } }
+.setup { max-width: 640px; margin: 2rem auto; }
+.upload-card details { margin-top: auto; }
+.upload-card details select, .upload-card details input { width: 100%; margin: .35rem 0; font: inherit; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 8px; }

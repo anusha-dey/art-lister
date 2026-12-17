@@ -22,7 +22,7 @@
   {% for a in arts %}
   <a class="card" href="/art/{{ a.id }}">
     {% if a.photos %}
-      <img src="/photos/{{ a.id }}/01.jpg" alt="{{ a.title }}" loading="lazy">
+      <img src="/photos/{{ a.id }}/thumbs/{{ a.photos[0] }}" alt="{{ a.title }}" loading="lazy">
     {% else %}
       <div class="noimg">No photo yet</div>
     {% endif %}

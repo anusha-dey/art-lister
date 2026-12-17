@@ -29,7 +29,7 @@ def main() -> None:
 
     print(f"Art Lister is starting at {url}")
     print(f"Settings: {settings_file()}")
-    print(f"Data folder: {settings.data_dir}")
+    print(f"Art folder: {settings.art_folder or '(not chosen yet)'}")
     print("Keep this window open while you use Art Lister. Close it to stop.")
 
     threading.Thread(target=lambda: (time.sleep(1.2), webbrowser.open(url)), daemon=True).start()

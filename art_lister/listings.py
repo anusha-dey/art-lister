@@ -238,49 +238,38 @@ def issues_for(art: Artwork, key: str) -> list[Issue]:
 # ---------- Everything a site needs, in one place ----------
 
 def listing_for(art: Artwork, key: str, artist_name: str = "") -> dict:
+    """The values the browser extension types into a site's form.
+
+    Same shape for every site; only title/description/tags/category differ.
+    """
+    base = {
+        "id": art.id,
+        "price": art.price,
+        "quantity": 1,
+        "medium": art.medium,
+        "surface": art.surface,
+        "width": art.width,
+        "height": art.height,
+        "depth": art.depth,
+        "units": art.units,
+        "size": art.size_text,
+        "year": art.year,
+        "framed": art.framed == "Y",
+        "signed": {"Y": True, "N": False}.get(art.signed),
+        "original": is_original(art),
+        "kind": kind_word(art),
+        "subject": split_list(art.subject),
+        "style": art.style,
+        "colors": split_list(art.colors),
+        "artist": artist_name,
+    }
     if key == "etsy":
-        return {"title": etsy_title(art), "description": full_description(art), "tags": split_list(art.tags),
-                "price": art.price, "who_made": "i_did", "is_supply": False, "quantity": 1}
+        return {**base, "site": key, "title": etsy_title(art), "description": full_description(art),
+                "tags": split_list(art.tags)[:ETSY_TAG_COUNT], "who_made": "i_did", "what_is_it": "finished_product"}
     if key == "ebay":
-        return {"title": ebay_title(art), "description": full_description(art),
-                "specifics": ebay_specifics(art, artist_name), "price": art.price, "quantity": 1}
+        return {**base, "site": key, "title": ebay_title(art), "description": full_description(art),
+                "tags": [], "specifics": dict(ebay_specifics(art, artist_name)), "format": "fixed_price"}
     if key == "saatchi":
-        return {"title": art.title, "category": saatchi_category(art), "description": art.description,
-                "keywords": saatchi_keywords(art), "medium": art.medium, "surface": art.surface,
-                "width": art.width, "height": art.height, "depth": art.depth, "units": art.units,
-                "year": art.year, "price": art.price, "framed": art.framed == "Y"}
+        return {**base, "site": key, "title": art.title, "description": art.description,
+                "tags": saatchi_keywords(art), "category": saatchi_category(art)}
     raise KeyError(key)
-
-
-def chatgpt_saatchi_instructions(art: Artwork, photo_folder: str, photo_count: int) -> str:
-    """Text she pastes into ChatGPT in Chrome so it can fill in Saatchi's upload form."""
-    s = listing_for(art, "saatchi")
-    size = f"{s['width']} x {s['height']}" + (f" x {s['depth']}" if s["depth"] else "") + f" {s['units']}"
-    lines = [
-        "Please upload one of my artworks to my Saatchi Art account, using my signed-in Chrome.",
-        "",
-        "Rules:",
-        "- Go to https://www.saatchiart.com/studio and start a new artwork upload.",
-        "- Fill in every field you can from the details below. If a field isn't covered, ask me.",
-        f"- When you reach the photos, stop and ask me to add them myself: {photo_count} photo(s) in this folder on my computer: {photo_folder}",
-        "  (the file named 01.jpg is the main photo).",
-        "- Do NOT click the final Submit/Publish button. Stop on the review screen and tell me it's ready to check.",
-        "- Don't change my account settings, prices of other artworks, or anything else.",
-        "",
-        "Artwork details:",
-        f"Title: {s['title']}",
-        f"Category: {s['category']}",
-        f"Medium: {s['medium']}",
-        f"Surface / material: {s['surface']}" if s["surface"] else None,
-        f"Size: {size}",
-        f"Year: {s['year']}" if s["year"] else None,
-        f"Framed: {'Yes' if s['framed'] else 'No'}",
-        f"Price: ${s['price']}",
-        f"Keywords: {', '.join(s['keywords'])}" if s["keywords"] else None,
-        "",
-        "Description:",
-        s["description"],
-        "",
-        "When I've published it, I'll paste its link into my Art Lister app.",
-    ]
-    return "\n".join(line for line in lines if line is not None)

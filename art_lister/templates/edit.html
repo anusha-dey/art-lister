@@ -14,7 +14,7 @@
   <div class="photo-row">
     {% for ph in photos %}
     <figure>
-      <img src="/photos/{{ art.id }}/{{ ph }}" alt="Photo {{ loop.index }}">
+      <img src="/photos/{{ art.id }}/thumbs/{{ ph }}" alt="Photo {{ loop.index }}">
       <figcaption>
         {% if loop.first %}<strong>Main photo</strong>{% else %}
         <form method="post" action="/art/{{ art.id }}/photos/{{ ph }}/primary"><button class="link">Make main</button></form>{% endif %}
@@ -112,45 +112,6 @@
     </div>
   </section>
 
-  <section class="panel" id="upload">
-    <h2>Upload</h2>
-    <p class="muted">Each button saves your changes first. Etsy and eBay get a draft; nothing goes live until you publish it there.</p>
-    <div class="upload-grid">
-      {% for c in cards %}
-      <div class="upload-card status-{{ c.status or 'none' }}" id="upload-{{ c.p.key }}">
-        <div class="upload-head">
-          <strong>{{ c.p.name }}</strong>
-          <span class="pill pill-{{ c.status or 'none' }}">{{ PLATFORM_STATUS_LABELS[c.status] }}</span>
-        </div>
-        {% if at == c.p.key %}
-          {% if msg %}<div class="flash ok small" role="status">{{ msg }}</div>{% endif %}
-          {% if error %}<div class="flash bad small" role="alert">{{ error }}</div>{% endif %}
-        {% endif %}
-        {% if c.uploaded_at %}<div class="muted small">Since {{ c.uploaded_at | short_date }}</div>{% endif %}
-        {% if c.link %}<div><a href="{{ c.link }}" target="_blank" rel="noopener">View on {{ c.p.name }} ↗</a></div>{% endif %}
-
-        {% set errs = c.issues | selectattr("level", "equalto", "error") | list %}
-        {% if errs and not c.status %}
-          <ul class="issues small">{% for i in errs %}<li class="error">{{ i.message }}</li>{% endfor %}</ul>
-        {% endif %}
-
-        {% if c.p.has_api %}
-          {% if not c.status %}
-            <button class="btn btn-primary upload-btn" type="submit" name="action" value="upload:{{ c.p.key }}"
-              {% if errs %}disabled title="Fix the items above first"{% endif %}>Upload to {{ c.p.name }}</button>
-            {% if not c.connected %}<div class="muted small">Not connected yet. <a href="/settings">Connect in Settings</a></div>{% endif %}
-          {% else %}
-            <button class="btn upload-btn" type="button" disabled>Uploaded ✓</button>
-          {% endif %}
-        {% else %}
-          {% if not c.status %}<div class="muted small">Uploaded with <strong>ChatGPT in Chrome</strong>. Copy the instructions, paste them into ChatGPT in Chrome, and add the photos when it asks. Then record it under “Where it's listed”.</div>{% endif %}
-          <textarea class="hidden-copy" data-copy-src readonly>{{ chatgpt }}</textarea>
-          <button class="btn {{ 'btn-primary' if not c.status }} upload-btn" type="button" data-copy {% if errs %}disabled title="Fix the items above first"{% endif %}>Copy instructions for ChatGPT</button>
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-  </section>
   {% endif %}
 
   <div class="savebar">
@@ -160,19 +121,38 @@
 </form>
 
 {% if not is_new %}
-<section class="panel" id="record">
+<section class="panel" id="sites">
   <h2>Where it's listed</h2>
-  <p class="muted">Update this after ChatGPT finishes on Saatchi, or if you listed or sold it somewhere yourself.</p>
-  {% for c in cards %}
-  <form method="post" action="/art/{{ art.id }}/platform/{{ c.p.key }}" class="form record-row">
-    <strong>{{ c.p.name }}</strong>
-    <select name="status">
-      {% for k, label in PLATFORM_STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if c.status == k }}>{{ label }}</option>{% endfor %}
-    </select>
-    <input name="link" value="{{ c.link }}" placeholder="Link to the listing (optional)">
-    <button class="btn" type="submit">Update</button>
-  </form>
-  {% endfor %}
+  <p class="muted">Open a new listing on Etsy, eBay or Saatchi Art and use the <strong>Art Lister</strong> card there to fill it in.
+     The card's <em>Mark as listed</em> button updates this for you, or you can change it here.</p>
+  <div class="upload-grid">
+    {% for c in cards %}
+    <form method="post" action="/art/{{ art.id }}/platform/{{ c.p.key }}" class="upload-card status-{{ c.status or 'none' }}" id="site-{{ c.p.key }}">
+      <div class="upload-head">
+        <strong>{{ c.p.name }}</strong>
+        <span class="pill pill-{{ c.status or 'none' }}">{{ PLATFORM_STATUS_LABELS[c.status] }}</span>
+      </div>
+      {% if at == c.p.key %}
+        {% if msg %}<div class="flash ok small" role="status">{{ msg }}</div>{% endif %}
+        {% if error %}<div class="flash bad small" role="alert">{{ error }}</div>{% endif %}
+      {% endif %}
+      {% if c.since %}<div class="muted small">Since {{ c.since | short_date }}</div>{% endif %}
+      {% if c.link %}<div><a href="{{ c.link }}" target="_blank" rel="noopener">View on {{ c.p.name }} ↗</a></div>{% endif %}
+      {% if c.issues and not c.status %}
+        <div class="muted small">Before listing, add:</div>
+        <ul class="issues small">{% for i in c.issues %}<li class="error">{{ i.message }}</li>{% endfor %}</ul>
+      {% endif %}
+      <details class="small">
+        <summary>Change</summary>
+        <select name="status" aria-label="{{ c.p.name }} status">
+          {% for k, label in PLATFORM_STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if c.status == k }}>{{ label }}</option>{% endfor %}
+        </select>
+        <input name="link" value="{{ c.link }}" placeholder="Link to the listing" aria-label="{{ c.p.name }} link">
+        <button class="btn" type="submit">Update</button>
+      </details>
+    </form>
+    {% endfor %}
+  </div>
 </section>
 {% endif %}
 {% endblock %}

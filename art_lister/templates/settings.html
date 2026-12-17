@@ -2,56 +2,45 @@
 {% block title %}Settings · Art Lister{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<form method="post" action="/settings" class="form">
-  <section class="panel">
-    <h2>About you</h2>
-    <label class="full">Your name as an artist <span class="muted">(used in descriptions and eBay details)</span>
-      <input name="name" value="{{ s.artist.name }}"></label>
-  </section>
 
-  <section class="panel">
-    <h2>Connected sites</h2>
-    {% for p, ok in connections %}
-    <div class="record-row">
-      <strong>{{ p.name }}</strong>
-      {% if ok %}<span class="pill pill-listed">Connected ✓</span>{% else %}<span class="pill pill-none">Not connected</span>
-      <button class="btn" type="button" disabled title="Coming in the next update">Connect {{ p.name }}</button>{% endif %}
-    </div>
-    {% endfor %}
-    <p class="muted">Saatchi Art doesn't connect to apps; its Upload button opens a copy-and-paste helper instead.</p>
-  </section>
-
-  <section class="panel">
-    <h2>Where things are saved</h2>
-    <label class="full">Data folder (photos and inventory)
-      <input name="data_dir" value="{{ s.data_dir }}">
-    </label>
-    <p class="muted">{% if onedrive %}OneDrive found at {{ onedrive }}. Keeping the data folder inside it means photos are backed up automatically.{% else %}OneDrive wasn't found on this computer.{% endif %}</p>
-
-    <div class="cols">
-      <label>Inventory is kept in
-        <select name="storage_backend">
-          <option value="local" {{ 'selected' if s.storage_backend == 'local' }}>A file in the data folder</option>
-          <option value="sheets" {{ 'selected' if s.storage_backend == 'sheets' }}>A Google Sheet</option>
-        </select>
-      </label>
-      <label>Default units
-        <select name="units">
-          <option value="in" {{ 'selected' if s.units == 'in' }}>inches</option>
-          <option value="cm" {{ 'selected' if s.units == 'cm' }}>cm</option>
-        </select>
-      </label>
-    </div>
-    <details>
-      <summary>Google Sheet setup (for whoever set this up)</summary>
-      <label class="full">Sheet ID <span class="muted">(the long code in the sheet's web address)</span>
-        <input name="sheet_id" value="{{ s.sheet_id }}"></label>
-      <label class="full">Tab name <input name="sheet_worksheet" value="{{ s.sheet_worksheet }}"></label>
-      <label class="full">Service account key file (full path to the .json file, kept outside OneDrive)
-        <input name="service_account_file" value="{{ s.service_account_file }}"></label>
-    </details>
-  </section>
-
-  <div class="actions"><button class="btn btn-primary btn-big" type="submit">Save settings</button></div>
+<form method="post" action="/settings" class="form panel">
+  <h2>About you</h2>
+  <label class="full">Your name as an artist <span class="muted">(used in listing details)</span>
+    <input name="artist_name" value="{{ s.artist_name }}"></label>
+  <label>Measure in
+    <select name="units">
+      <option value="in" {{ 'selected' if s.units == 'in' }}>inches</option>
+      <option value="cm" {{ 'selected' if s.units == 'cm' }}>cm</option>
+    </select>
+  </label>
+  <div class="actions"><button class="btn btn-primary" type="submit">Save</button></div>
 </form>
+
+<section class="panel" id="folder">
+  <h2>Your art folder</h2>
+  <p>Your artwork details and photos are kept here:</p>
+  <div class="preview-value">{{ s.art_folder }}</div>
+  <form method="post" action="/settings/open-folder" class="actions">
+    <button class="btn" type="submit">Open folder</button>
+  </form>
+
+  <details {% if move_to %}open{% endif %}>
+    <summary><strong>Move my art folder</strong></summary>
+    <form method="post" action="/settings/move" class="form">
+      <p class="muted">Art Lister copies everything to the new folder and switches to it. Your old folder is left as it is until you delete it.</p>
+      <label class="full">New folder
+        <input name="folder" value="{{ move_to }}" placeholder="Choose or paste a folder" required></label>
+      <div class="actions">
+        <button class="btn" type="submit" formaction="/settings/move/browse" formnovalidate>Choose folder…</button>
+        <button class="btn btn-primary" type="submit">Move here</button>
+      </div>
+    </form>
+  </details>
+</section>
+
+<section class="panel">
+  <h2>Browser extension</h2>
+  <p>On Etsy, eBay and Saatchi Art, the <strong>Art Lister</strong> card fills in new listings from your art here.
+     Keep the Art Lister window running while you use it.</p>
+</section>
 {% endblock %}
