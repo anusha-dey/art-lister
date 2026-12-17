@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Mock eBay listing (structure copied from the real page)</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; } main { max-width: 820px; margin: 0 auto; padding: 24px; }
+  .row { margin: 14px 0; } label { font-weight: 600; } input[type=text] { width: 100%; padding: 8px; box-sizing: border-box; }
+  .fake-menu-button__menu { display: none; border: 1px solid #ccc; padding: 6px; } [aria-expanded=true] + .fake-menu-button__menu { display: block; }
+  .btn--form { min-width: 240px; text-align: left; padding: 6px; } .hidden { display: none; }
+  .hidden-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  iframe { width: 100%; height: 160px; border: 0; }
+</style></head>
+<body><main>
+<h1>Complete your listing</h1>
+<div class="row">Photos <span id="photo-count">0</span><input class="hidden-input" type="file" id="fehelix-uploader" accept="image/*" multiple></div>
+<div class="row"><label>Title</label><input type="text" name="title" maxlength="80" class="textbox__control"></div>
+
+<div class="row"><b>Suggested item specifics</b>
+  <div id="suggest"></div>
+</div>
+
+<div class="row"><b>Item specifics</b><div id="specifics"></div></div>
+
+<div class="row"><label>Description</label>
+  <iframe id="se-rte-frame__summary" title="Description" aria-label="Description"
+    srcdoc="<html><body style='margin:0'><div class='se-rte-editor__rich' contenteditable='true' role='textbox' aria-label='Description' style='min-height:140px;border:1px solid #999;padding:8px'></div></body></html>"></iframe>
+  <textarea class="hidden" name="description" aria-label="Description"></textarea>
+</div>
+<div class="row"><label>Item price</label><input type="text" name="price" aria-label="Item price"></div>
+<div class="row"><label>Quantity</label><input type="text" name="quantity" value="1"></div>
+<button type="button" id="list">List it</button>
+</main>
+<script>
+  window.formState = { specifics: {}, ticked: [], photos: 0, published: false };
+  for (const n of ["title", "price", "quantity"]) {
+    const el = document.querySelector(`[name=${n}]`);
+    for (const t of ["input", "change"]) el.addEventListener(t, () => { formState[n] = el.value; });
+  }
+  // Suggested checkboxes (eBay AI guesses; one deliberately wrong)
+  const sugg = ["Original/Licensed Reproduction: Original", "Production Technique: Watercolor Painting", "Features: One of a Kind (OOAK)",
+                "Handmade: Yes", "Material: Paper", "Period: Contemporary (1970 - 2025)", "Personalize: No", "Signed: Yes", "Unit of Sale: Single Piece"];
+  sugg.forEach((s, i) => {
+    document.getElementById("suggest").insertAdjacentHTML("beforeend",
+      `<div><input type="checkbox" class="checkbox__control" name="extracted-attribute-selector" id="sg${i}"><label for="sg${i}">${s}</label></div>`);
+    document.getElementById("sg" + i).addEventListener("change", (e) => { if (e.target.checked) formState.ticked.push(s); });
+  });
+  // Dropdown-button item specifics, same markup shape as eBay's
+  const specs = {
+    "Type": ["Painting"], "Production Technique": ["Acrylic Painting", "Oil Painting", "Watercolor Painting"],
+    "Features": ["Miniature", "One of a Kind (OOAK)"], "Material": ["Acrylic", "Canvas", "Cotton Canvas", "Paper"],
+    "Subject": ["Landscape", "Ocean"], "Style": ["Abstract", "Impressionism"], "Size": ["Small", "Medium", "Large"],
+    "Artist": [], "Year of Production": [], "Time Period Produced": ["2010-2019 2010 to 2019", "2020-Now 2020 to Now"],
+  };
+  Object.entries(specs).forEach(([name, opts], i) => {
+    const id = "menu" + i;
+    document.getElementById("specifics").insertAdjacentHTML("beforeend", `
+      <div class="row"><div>${name}</div>
+        <div class="fake-menu-button"><button type="button" class="btn--form" name="attributes.${name}" aria-label="${name}" aria-controls="${id}" aria-expanded="false"><span class="btn__text"></span></button>
+        <div class="fake-menu-button__menu" id="${id}"><input type="text" placeholder="Search or enter your own">
+          <div role="menu">${opts.map((o) => `<div class="filter-menu__item" role="menuitemradio" aria-checked="false"><span class="filter-menu__text">${o}</span></div>`).join("")}</div>
+        </div></div></div>`);
+    const btn = document.querySelector(`[aria-controls=${id}]`), menu = document.getElementById(id);
+    const choose = (val) => { formState.specifics[name] = val; btn.querySelector(".btn__text").textContent = val; btn.setAttribute("aria-expanded", "false"); };
+    btn.addEventListener("click", () => btn.setAttribute("aria-expanded", btn.getAttribute("aria-expanded") === "true" ? "false" : "true"));
+    menu.querySelectorAll("[role=menuitemradio]").forEach((o) => o.addEventListener("click", () => { o.setAttribute("aria-checked", "true"); choose(o.textContent.trim().split(" ")[0] === "2020-Now" ? "2020-Now" : o.textContent.trim()); }));
+    const search = menu.querySelector("input");
+    search.addEventListener("keydown", (e) => { if (e.key === "Enter" && search.value) choose(search.value + " (own)"); });
+  });
+  // Description: the editor in the frame reports what was typed
+  const frame = document.getElementById("se-rte-frame__summary");
+  frame.addEventListener("load", () => {
+    const ed = frame.contentDocument.querySelector("[contenteditable]");
+    ed.addEventListener("input", () => { formState.description = ed.innerText; });
+  });
+  document.getElementById("fehelix-uploader").addEventListener("change", (e) => { formState.photos = e.target.files.length; });
+  document.getElementById("list").addEventListener("click", () => { formState.published = true; });
+</script>
+</body></html>

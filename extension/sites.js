@@ -18,6 +18,59 @@
     return b ? y < +b[1] : false;
   };
 
+  const title = (s) => String(s || "").replace(/\b\w/g, (c) => c.toUpperCase());
+  const toInches = (v, units) => (parseFloat(v) || 0) / (units === "cm" ? 2.54 : 1);
+
+  // eBay's Size choices are Small / Medium / Large.
+  function ebaySize(d) {
+    const longest = Math.max(toInches(d.width, d.units), toInches(d.height, d.units));
+    if (!longest) return "";
+    return longest <= 12 ? "Small" : longest <= 36 ? "Medium" : "Large";
+  }
+
+  // eBay's "Time Period Produced" options read like "2020-Now" or "2010-2019".
+  function ebayPeriod(year) {
+    const y = parseInt(year, 10);
+    if (!y) return "";
+    if (y >= 2020) return "2020-Now";
+    if (y >= 1950) { const d = Math.floor(y / 10) * 10; return `${d}-${d + 9}`; }
+    return "";
+  }
+
+  function ebayTechnique(d) {
+    if (!d.medium) return "";
+    return d.kind === "Painting" ? `${title(d.medium)} Painting` : title(d.medium);
+  }
+
+  function ebaySpecifics(d) {
+    return {
+      "Type": d.kind === "Mixed Media Art" ? "Mixed Media" : d.kind,
+      "Production Technique": ebayTechnique(d),
+      "Features": d.original ? "One of a Kind (OOAK)" : "",
+      "Material": d.surface,
+      "Subject": (d.subject || []).length ? title(d.subject[0]) : "",
+      "Style": d.style,
+      "Size": ebaySize(d),
+      "Artist": d.artist,
+      "Year of Production": d.year,
+      "Time Period Produced": ebayPeriod(d.year),
+    };
+  }
+
+  function ebaySuggestions(d) {
+    const t = [
+      d.original ? "Original/Licensed Reproduction: Original" : "Original/Licensed Reproduction: Licensed Reproduction",
+      "Unit of Sale: Single Piece",
+      "Personalize: No",
+    ];
+    if (d.original) t.push("Handmade: Yes", "Features: One of a Kind (OOAK)");
+    if (d.signed === true) t.push("Signed: Yes");
+    if (d.signed === false) t.push("Signed: No");
+    if (ebayTechnique(d)) t.push(`Production Technique: ${ebayTechnique(d)}`);
+    if (d.style) t.push(`Style: ${d.style}`);
+    return t;
+  }
+
   const SITES = [
     {
       key: "etsy",
@@ -43,17 +96,18 @@
       detect: (loc) => /ebay\.com$/.test(loc.hostname) && /^\/(sl\/|lstng)/.test(loc.pathname),
       isListingUrl: (url) => /ebay\.com\/itm\/\d+/.test(url),
       fields: [
-        { name: "Title", value: (d) => d.title, labels: [/item title/i, /^title\b/i, /\btitle\b/i], notLabels: [/sub ?title/i] },
-        { name: "Description", value: (d) => d.description, labels: [/\bdescription\b/i] },
-        { name: "Price", value: (d) => d.price, labels: [/buy it now/i, /^price\b/i, /\bprice\b/i], notLabels: [/minimum|shipping|best offer/i] },
-        { name: "Quantity", value: (d) => d.quantity, labels: [/\bquantity\b/i], optional: true },
-        // Item specifics: one field per label eBay shows (Type, Medium, Style, ...).
-        ...["Type", "Original/Licensed Reproduction", "Medium", "Material", "Subject", "Style", "Year of Production",
-            "Height", "Width", "Framing", "Signed", "Artist", "Color"].map((k) => ({
-          name: k, value: (d) => (d.specifics || {})[k], labels: [new RegExp("^" + k.replace(/[/]/g, "\\/") + "\\b", "i")], optional: true,
-        })),
+        { name: "Title", value: (d) => d.title, selectors: ["input[name='title']"], labels: [/item title/i, /^title\b/i] },
+        // Description lives in a rich-text editor inside a frame; the hidden textarea is a backup.
+        { name: "Description", type: "richtext", value: (d) => d.description,
+          selectors: ["iframe#se-rte-frame__summary", "iframe[title='Description']", "textarea[name='description']"] },
+        { name: "Price", value: (d) => d.price, selectors: ["input[name='price']"], labels: [/item price/i, /buy it now/i] },
+        { name: "Quantity", value: (d) => d.quantity, selectors: ["input[name='quantity']"], optional: true },
+        // eBay's own "Suggested item specifics": tick only the ones that match her artwork.
+        { name: "Suggested item specifics", type: "ticks", value: ebaySuggestions, optional: true },
+        // The item-specific dropdowns (button name="attributes.<Name>").
+        { name: "Item specifics", type: "menus", buttonPrefix: "attributes.", value: ebaySpecifics, optional: true },
       ],
-      leftForHer: ["Category", "Condition", "Shipping", "Any item specifics not filled"],
+      leftForHer: ["Condition", "Shipping", "Any item specifics still empty"],
     },
     {
       key: "saatchi",

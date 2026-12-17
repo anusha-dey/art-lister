@@ -75,6 +75,7 @@ def main():
     start_app(tmp / "Art Lister")
     add_sample()
     mock = (ROOT / "tests" / "extension" / "mock_form.html").read_text()
+    mock_ebay = (ROOT / "tests" / "extension" / "mock_ebay.html").read_text()
     ext = str(ROOT / "extension")
     failures = []
 
@@ -88,8 +89,8 @@ def main():
             str(tmp / "profile"), headless=True, channel="chromium",
             args=[f"--disable-extensions-except={ext}", f"--load-extension={ext}"],
             viewport={"width": 1200, "height": 900})
-        for host in ("https://www.etsy.com/**", "https://www.ebay.com/**"):
-            ctx.route(host, lambda route: route.fulfill(status=200, content_type="text/html", body=mock))
+        ctx.route("https://www.etsy.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock))
+        ctx.route("https://www.ebay.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock_ebay))
         page = ctx.new_page()
 
         # ---- Etsy ----
@@ -136,10 +137,22 @@ def main():
         page2.click("text=Fill this listing")
         page2.wait_for_selector("text=Filled:", timeout=15000)
         st2 = page2.evaluate("window.formState")
+        st2["editorText"] = page2.evaluate("document.getElementById('se-rte-frame__summary').contentDocument.querySelector('[contenteditable]').innerText")
+        print("EDITOR:", repr(st2["editorText"][:120]), "| formState.description:", repr(st2.get("description", ""))[:80])
+        sp = st2.get("specifics", {})
         check(st2.get("title", "").startswith("Original Morning Tide") and len(st2["title"]) <= 80, "eBay title ≤ 80")
-        check(st2.get("Medium") == "Acrylic" and st2.get("Style") == "Impressionist", "eBay item specifics")
-        check(st2.get("tags") == [], "eBay: no Etsy tags")
+        check(st2.get("price") == "450" and st2.get("quantity") == "1", "eBay price + quantity")
+        check(st2.get("description", "").startswith("Painted after a dawn walk") and "Details" in st2.get("description", ""),
+              "eBay description (editor inside frame)")
+        check(sp.get("Production Technique") == "Acrylic Painting" and sp.get("Type") == "Painting", "eBay technique + type")
+        check(sp.get("Material") == "Canvas" and sp.get("Style") == "Impressionism" and sp.get("Subject") == "Ocean", "eBay material/style/subject matched to eBay's options")
+        check(sp.get("Size") == "Medium" and sp.get("Time Period Produced") == "2020-Now" and sp.get("Features") == "One of a Kind (OOAK)", "eBay size/period/features")
+        check(sp.get("Artist") == "Jane Doe (own)" and sp.get("Year of Production") == "2026 (own)", "eBay typed-in values (artist, year)")
+        t = st2.get("ticked", [])
+        check({"Original/Licensed Reproduction: Original", "Handmade: Yes", "Signed: Yes", "Unit of Sale: Single Piece"} <= set(t), "eBay suggestions that match ticked")
+        check("Production Technique: Watercolor Painting" not in t and "Material: Paper" not in t, "eBay wrong AI suggestions left alone")
         check(st2.get("photos") == 2, "eBay photos attached")
+        check(st2.get("published") is False, "eBay: never clicks List it")
         if shots:
             page2.screenshot(path=str(shots / "ext-4-ebay.png"), full_page=True)
 

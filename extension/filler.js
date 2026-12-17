@@ -159,6 +159,80 @@
     return true;
   }
 
+  // Rich-text editors inside a same-origin frame (eBay's description box).
+  async function setRichText(frameOrEl, text) {
+    let doc = document, ed = frameOrEl;
+    if (frameOrEl.tagName === "IFRAME") {
+      doc = frameOrEl.contentDocument;
+      if (!doc) return false;
+      ed = doc.querySelector("[contenteditable='true']") || (doc.body && doc.body.isContentEditable ? doc.body : null);
+      frameOrEl.focus();
+    }
+    if (!ed) return false;
+    if (ed.tagName === "TEXTAREA") return setValue(ed, text);
+    ed.focus();
+    // Select just the editor's contents (not the whole page) before replacing them.
+    const sel = doc.getSelection();
+    const range = doc.createRange();
+    range.selectNodeContents(ed);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const escHtml = (l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    // Blank lines separate paragraphs; single line breaks stay line breaks.
+    const html = String(text).trim().split(/\n\s*\n/).map((par) => `<p>${par.split("\n").map(escHtml).join("<br>")}</p>`).join("");
+    if (!doc.execCommand("insertHTML", false, html)) ed.innerHTML = html;
+    ed.dispatchEvent(new Event("input", { bubbles: true }));
+    ed.dispatchEvent(new Event("change", { bubbles: true }));
+    ed.dispatchEvent(new Event("blur", { bubbles: true }));
+    return true;
+  }
+
+  // Dropdown-button pickers (eBay item specifics): open the menu, pick the matching option,
+  // or type into its "enter your own" box and press Enter.
+  async function pickFromMenu(button, value) {
+    const want = norm(String(value)).toLowerCase();
+    const menuOf = () => document.getElementById(button.getAttribute("aria-controls")) || button.parentElement;
+    if (button.getAttribute("aria-expanded") !== "true") { button.click(); await sleep(250); }
+    const menu = menuOf();
+    // Exact text first, then "2020-Now 2020 to Now"-style labels, then an option contained in
+    // her value ("Stretched canvas" -> "Canvas"), longest first.
+    const findOpt = () => {
+      const opts = [...menu.querySelectorAll("[role^='menuitem']")].map((o) => [o, norm(o.textContent).toLowerCase()]);
+      return (opts.find(([, t]) => t === want) || opts.find(([, t]) => t.startsWith(want + " ")) ||
+        opts.filter(([, t]) => t.length > 2 && new RegExp("\\b" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(want))
+          .sort((a, b) => b[1].length - a[1].length)[0] ||
+        (want.length >= 7 ? opts.find(([, t]) => t.slice(0, 7) === want.slice(0, 7)) : null) || [])[0];
+    };
+    let opt = findOpt();
+    const search = menu.querySelector("input[type='text'], input:not([type])");
+    if (!opt && search) {
+      search.focus();
+      nativeSet(search, String(value));
+      fire(search, "input");
+      await sleep(400);
+      opt = findOpt();
+      if (!opt) { key(search, "Enter", 13); await sleep(250); }
+    }
+    if (opt) {
+      if (opt.getAttribute("aria-checked") !== "true") opt.click();
+      await sleep(150);
+    }
+    if (button.getAttribute("aria-expanded") === "true") { key(document.activeElement || button, "Escape", 27); button.click(); await sleep(100); }
+    const shown = norm(button.textContent).toLowerCase();
+    return !!opt || shown.includes(want);
+  }
+
+  // Tick checkboxes whose label reads exactly like one of `labels` (e.g. "Signed: Yes").
+  function tickByLabel(labels, scopeSel) {
+    const wanted = labels.map((l) => norm(l).toLowerCase());
+    let n = 0;
+    for (const cb of document.querySelectorAll((scopeSel ? scopeSel + " " : "") + "input[type=checkbox]")) {
+      const t = norm(cb.labels && cb.labels[0] ? cb.labels[0].textContent : (cb.closest("label") || {}).textContent).toLowerCase();
+      if (wanted.includes(t) && !cb.checked) { cb.click(); n++; }
+    }
+    return n;
+  }
+
   function highlight(el) {
     const prev = el.style.outline;
     el.style.outline = "2px solid #7a4fd8";
@@ -179,11 +253,27 @@
           else if (!spec.optional) missed.push(spec.name);
           continue;
         }
+        if (spec.type === "menus") {
+          // value: { "Style": "Impressionist", ... } -> one dropdown button per key
+          for (const [name, v] of Object.entries(value)) {
+            if (!v) continue;
+            const btn = document.querySelector(`button[name="${(spec.buttonPrefix || "") + name}"]`);
+            if (!btn) continue;
+            if (await pickFromMenu(btn, v)) { highlight(btn); filled.push(name); }
+          }
+          continue;
+        }
+        if (spec.type === "ticks") {
+          const n = tickByLabel(value, spec.scope);
+          if (n) filled.push(`${spec.name} (${n})`);
+          continue;
+        }
         const el = findField(spec, used);
         if (!el) { if (!spec.optional) missed.push(spec.name); continue; }
         used.add(el);
         let ok;
         if (spec.type === "tags") ok = (await typeTags(el, value)) > 0;
+        else if (spec.type === "richtext" || el.tagName === "IFRAME" || el.isContentEditable) ok = await setRichText(el, value);
         else ok = await setValue(el, Array.isArray(value) ? value.join(", ") : value);
         if (ok) { highlight(el); filled.push(spec.name); } else if (!spec.optional) missed.push(spec.name);
       } catch (e) {
@@ -194,5 +284,5 @@
     return { filled, missed };
   }
 
-  window.ArtListerFiller = { fillAll, attachFiles, dataUrlToFile, findField, labelText, setValue };
+  window.ArtListerFiller = { fillAll, attachFiles, dataUrlToFile, findField, labelText, setValue, setRichText, pickFromMenu };
 })();
