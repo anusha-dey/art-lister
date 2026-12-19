@@ -69,7 +69,10 @@
     const siteStatus = a && a.sites[site.key] && a.sites[site.key].status;
     let body = "";
     if (state.offline) {
-      body = `<div class="note bad">${esc(state.error)}</div><button class="btn secondary" data-act="retry">Try again</button>`;
+      const fixBtn = state.fix === "allow"
+        ? `<button class="btn" data-act="allow">Allow access to my art folder</button>`
+        : `<button class="btn" data-act="setup">Open Art Lister</button>`;
+      body = `<div class="note warn">${esc(state.error)}</div>${fixBtn}<button class="btn secondary" data-act="retry">Try again</button>`;
     } else if (state.error && !state.artworks.length) {
       body = `<div class="note bad">${esc(state.error)}</div><button class="btn secondary" data-act="retry">Try again</button>`;
     } else if (!state.artworks.length) {
@@ -140,14 +143,19 @@
     const a = art();
     const img = root && root.querySelector("[data-thumb]");
     if (!img || !a || !a.thumb) return;
-    const r = await send({ type: "photo", path: a.thumb });
+    const r = await send({ type: "call", req: { op: "photo", ref: a.thumb } });
     if (r.ok && img.isConnected) { img.src = r.dataUrl; img.onerror = () => { img.hidden = true; }; }
   }
 
   async function load() {
     state.error = ""; state.offline = false;
-    const r = await send({ type: "api", path: "/api/artworks" });
-    if (!r.ok) { state.error = r.error; state.offline = !!r.offline; state.artworks = []; render(); return; }
+    const r = await send({ type: "call", req: { op: "artworks" } });
+    if (!r.ok) {
+      state.error = r.error; state.artworks = [];
+      state.offline = !!(r.needsPermission || r.needsSetup);
+      state.fix = r.needsPermission ? "allow" : r.needsSetup ? "setup" : "";
+      render(); return;
+    }
     state.artworks = r.data.artworks;
     if (!state.artworks.some((a) => a.id === state.selected)) {
       // Default: newest piece not yet listed on this site.
@@ -161,7 +169,7 @@
     const a = art();
     if (!a || state.busy) return;
     state.busy = true; state.report = null; render();
-    const r = await send({ type: "api", path: `/api/artworks/${encodeURIComponent(a.id)}/listing/${site.key}` });
+    const r = await send({ type: "call", req: { op: "listing", id: a.id, site: site.key } });
     if (!r.ok) { state.busy = false; state.report = { error: r.error }; render(); return; }
     const data = r.data;
     const result = await Filler.fillAll(site, data);
@@ -171,7 +179,7 @@
     if (data.photos && data.photos.length && hasUpload) {
       const files = [];
       for (const p of data.photos) {
-        const pr = await send({ type: "photo", path: p.url });
+        const pr = await send({ type: "call", req: { op: "photo", ref: p.ref } });
         if (pr.ok) files.push(Filler.dataUrlToFile(pr.dataUrl, `${data.id}-${p.name}`));
       }
       const res = files.length ? Filler.attachFiles(files, site.photos || {}) : false;
@@ -190,7 +198,7 @@
   async function mark(id) {
     const linkEl = root.querySelector("[data-link]");
     const link = linkEl ? linkEl.value.trim() : "";
-    const r = await send({ type: "api", method: "POST", path: `/api/artworks/${encodeURIComponent(id)}/sites/${site.key}`, body: { status: "listed", link } });
+    const r = await send({ type: "call", req: { op: "setSite", id, site: site.key, status: "listed", link } });
     if (!r.ok) { state.report = { error: r.error }; render(); return; }
     const a = state.artworks.find((x) => x.id === id);
     if (a) a.sites = r.data.sites;
@@ -208,6 +216,8 @@
     const act = t.dataset.act;
     if (act === "fill") fill();
     else if (act === "retry") load();
+    else if (act === "allow") send({ type: "openApp", hash: "#allow" });
+    else if (act === "setup") send({ type: "openApp", hash: "#setup" });
     else if (act === "mark") mark(t.dataset.id);
     else if (act === "minimize") { state.minimized = true; await store.set("minimized", true); render(); }
     else if (act === "expand") { state.minimized = false; await store.set("minimized", false); render(); }
@@ -241,6 +251,9 @@
       if (s) { state.minimized = false; store.set("minimized", false).then(() => show(s)); }
     }
   });
+
+  // Coming back to this tab after allowing access in Art Lister: try again by itself.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && host && state.offline) load(); });
 
   // Etsy and eBay change pages without reloading, so keep an eye on the address.
   let lastUrl = "";

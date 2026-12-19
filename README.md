@@ -1,96 +1,73 @@
 # Art Lister
 
-Add each artwork once, then fill in Etsy, eBay and Saatchi Art listings with one click.
+A Chrome extension for listing original artwork. Add each piece once, then fill in new **Etsy**, **eBay** and **Saatchi Art** listings with one click.
 
-Two parts, both on the same computer:
+- **Art Lister page** (click the 🎨 toolbar icon → **Open Art Lister**): add photos, details, one description and one set of tags; see where each piece is listed.
+- **The card**: on a new Etsy, eBay or Saatchi listing, a small card appears in the corner. Pick the artwork, click **Fill this listing** (on Saatchi: **Fill this step**), check it, and publish yourself. **Mark as listed** saves the link back to Art Lister.
 
-- **The app** (`http://localhost:8765`): where she adds art (photos, details, one title, one description, one set of tags) and sees where each piece is listed.
-- **The browser extension**: when she opens a new listing on Etsy, eBay or Saatchi Art, a small card appears in the corner. She picks the artwork and clicks **Fill this listing**; it fills in the form and attaches the photos. She checks it and clicks Publish herself, then **Mark as listed** saves the link back to the app. See [`extension/README.md`](extension/README.md).
+Nothing to install besides the extension. No accounts, no servers, no AI keys.
 
-Nothing goes to the cloud except through OneDrive syncing her art folder. No marketplace APIs, no AI keys.
+## Where her art is kept
 
-## For the artist: everyday use
-
-1. Double-click **Art Lister** on the desktop. Your browser opens to the app.
-2. Click **+ Add new art**. Add photos, the details, a description and tags (or click **Suggest a description and tags**), then click **Save**.
-3. On Etsy, eBay or Saatchi Art, start a new listing. In the **Art Lister** card (bottom-right), pick the artwork and click **Fill this listing**.
-4. Do the few things the card lists (like category and shipping), check everything, and publish.
-5. Click **Mark as listed** in the card. Art Lister shows it as listed on that site.
-
-Keep the small Art Lister window open while you list. Close it when you're done.
-
-## First run
-
-The app asks where to keep her art and suggests **OneDrive → Art Lister**. That folder holds:
+On first use she chooses a folder (her **OneDrive** folder is ideal; Art Lister makes an `Art Lister` folder inside it). Everything lives there, so OneDrive backs it up:
 
 ```
 Art Lister/
-  art-data.json        all artwork details and where each piece is listed
-  art-data.json.bak    the previous version, just in case
-  Photos/
-    A0001/01.jpg       upload-ready copy (upright, max 3000px, camera data and GPS removed)
-    A0001/thumbs/01.jpg small preview
+  art-data.json          all artwork details + where each piece is listed
+  art-data.json.bak      the previous version, just in case
+  Photos/A0001/01.jpg    upload-ready copy (upright, max 3000px, camera data and GPS removed)
+  Photos/A0001/thumbs/01.jpg
 ```
 
-Her original photo files are never touched or copied in full; the app keeps one upload-ready copy of each. The folder can be moved later in **Settings**. Choosing a folder that already has `art-data.json` picks up where she left off (e.g. on a new computer).
+Chrome only remembers *which* folder it is. Her original photo files are never changed. After Chrome restarts it may ask once to **Allow** access to the folder again; the card shows an **Allow access** button when that's needed.
+
+Photos must be JPG, PNG or WEBP. iPhone HEIC photos need saving as JPEG first (Chrome can't open HEIC).
+
+## Install
+
+### For testing (developer mode)
+
+1. Download this repo (Code → Download ZIP) and unzip it somewhere permanent, e.g. `C:\Users\<her>\Apps\art-lister` (not inside OneDrive).
+2. In Chrome go to `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the `extension` folder.
+3. Art Lister opens by itself: click **Choose folder…**, pick OneDrive, click **Edit files**/Allow, add her name, **Use this folder**.
+4. Pin the 🎨 icon (puzzle-piece menu → pin).
+
+Developer mode must stay on. To update: replace the folder's contents with a new download, then click ↻ on the extension in `chrome://extensions`. Her art is in her own folder, so it's untouched.
+
+### For her (unlisted Chrome Web Store)
+
+`python3 scripts/package_extension.py` → upload `dist/art-lister-extension-<version>.zip` in the Chrome Web Store developer dashboard ($5 one-time registration), visibility **Unlisted**. She installs from the link; updates install automatically (bump `version` in `extension/manifest.json` each upload). GitHub Actions also builds this zip on every push (Actions → latest run → *art-lister-extension*).
+
+## What each site gets
+
+| Site | Filled | Left for her |
+|---|---|---|
+| Etsy | photos, title, description, price, quantity, 13 tags, who made it, what is it, when made | category and the attributes after it, delivery, returns |
+| eBay | photos, title, description, price, quantity, item specifics from eBay's own options, matching suggested specifics | category, condition, shipping |
+| Saatchi | category tile, photos, title, year, medium, materials, subject, style, keywords, description, framed, stretched, panels, size, for sale, price | ready to hang, units if not inches, packaging and shipping, the Prints step |
+
+When a box on screen can't be filled (no close match in the site's list, or it's empty in Art Lister), the card says **Please choose yourself: …**.
 
 ## For the maintainer
 
-### Run it while developing
-
-```bash
-uv run --python 3.12 -m art_lister                 # opens http://localhost:8765
-uv run --extra dev pytest                          # app tests
-python scripts/test_extension.py --shots /tmp/s    # extension end-to-end (needs playwright + chromium)
+```
+extension/
+  manifest.json      sites the card runs on; permissions (no website access beyond those pages)
+  app.html/js/css    the Art Lister page: setup, My art, artwork form, settings
+  lib/store.js       her folder (File System Access API): art-data.json + Photos/
+  lib/listings.js    per-site titles, descriptions, item specifics, checks, suggestions
+  lib/model.js       the artwork record
+  lib/api.js         answers the card's requests
+  offscreen.*        hidden page that reads her folder when the card asks
+  background.js      routes the card's requests; opens Art Lister
+  content.js         the card
+  filler.js          fills fields by label/selector the way React forms notice; attaches photos
+  sites.js           one recipe per site (Etsy, eBay, Saatchi)
+tests/js/            unit tests for the listing logic      node --test tests/js/*.test.mjs
+tests/extension/     mocks of the real Etsy/eBay/Saatchi forms (built from saved copies of the live pages)
+scripts/             test_extension.py (end-to-end in Chromium), package_extension.py
 ```
 
-Set `ART_LISTER_HOME` to a scratch folder to keep dev settings separate.
+**Fixing a site when it changes:** edit its recipe in `extension/sites.js`. Fields are found by `selectors` (exact, tried first) then `labels` (words next to the box).
 
-### Setting up her Windows PC
-
-1. Install Git, then clone this repo into a normal (non-OneDrive) folder such as `C:\Users\<her>\Apps\art-lister`.
-2. Double-click `Start Art Lister.bat`. The first run installs `uv` and Python automatically, then asks for her art folder.
-3. Right-click `scripts\make-desktop-shortcut.ps1` → **Run with PowerShell** for an **Art Lister** desktop icon.
-4. Install the extension: developer mode + Load unpacked while testing, then the unlisted Chrome Web Store link (see `extension/README.md`).
-
-### Where things live
-
-| What | Where | Synced? |
-|---|---|---|
-| Code | this repo | GitHub |
-| Settings (art folder location, her name, units) | `%APPDATA%\ArtLister\settings.json` (Windows), `~/.art-lister/` (Mac/Linux) | no |
-| Artwork data + photos | her chosen art folder (OneDrive suggested) | yes, if in OneDrive |
-
-### The data feed for the extension
-
-The app serves a small JSON API at `/api/*`, used only by the extension:
-
-| Endpoint | Returns |
-|---|---|
-| `GET /api/status` | app is running / set up |
-| `GET /api/artworks` | list for the card's picker (title, size, price, thumbnail, per-site status) |
-| `GET /api/artworks/{id}/listing/{etsy\|ebay\|saatchi}` | everything to type into that site's form, plus photo URLs and anything missing |
-| `POST /api/artworks/{id}/sites/{site}` | `{"status": "listed", "link": "…"}` from **Mark as listed** |
-
-Requests from other websites are refused; only our own pages and Chrome extensions can use it.
-
-### Safety
-
-- The server listens on `127.0.0.1` only and rejects other `Host` headers (DNS-rebinding protection).
-- Form posts from other websites are rejected; the API refuses website origins.
-- The extension only has permission to reach `localhost:8765`, runs only on Etsy/eBay/Saatchi listing pages, and never clicks Publish.
-
-### Layout
-
-```
-art_lister/          the app
-  app.py             pages + /api feed
-  config.py          per-machine settings, first-run folder, OneDrive detection
-  storage.py         art-data.json
-  photos.py          upload-ready copies + thumbnails
-  listings.py        per-site titles, descriptions, item details, checks
-  models.py          the artwork record
-extension/           the Chrome extension (see its README)
-scripts/             desktop shortcut, extension packaging + end-to-end test
-tests/               app tests; extension mock form
-```
+**Tests:** GitHub Actions runs the unit tests, the end-to-end test on Windows and Linux (adds art through the Art Lister page, then fills the three mock forms), and builds the Web Store zip. The end-to-end test uses Chrome's private test storage instead of a real folder, since a robot can't click the folder picker.

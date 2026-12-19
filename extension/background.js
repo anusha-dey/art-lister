@@ -1,53 +1,51 @@
-// Talks to the Art Lister app on this computer. Pages like etsy.com can't reach
-// localhost themselves, so the card asks this service worker to do it.
+// Routes requests from the card (on Etsy/eBay/Saatchi) to a hidden extension page that can read
+// her art folder, and opens the Art Lister page when asked.
 
-const APP = "http://localhost:8765";
+const APP_URL = chrome.runtime.getURL("app.html");
+let creating = null;
 
-async function api(path, { method = "GET", body } = {}) {
-  let res;
-  try {
-    res = await fetch(APP + path, {
-      method,
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch (e) {
-    return { ok: false, offline: true, error: "Art Lister isn't running. Open it on this computer, then try again." };
+async function ensureOffscreen() {
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+  if (contexts.length) return;
+  if (!creating) {
+    creating = chrome.offscreen.createDocument({
+      url: "offscreen.html",
+      reasons: ["BLOBS"],
+      justification: "Read artwork details and photos from the art folder she chose, to fill in listing forms.",
+    }).finally(() => { creating = null; });
   }
-  let data = null;
-  try { data = await res.json(); } catch (e) { /* not JSON */ }
-  if (!res.ok) {
-    if (data && data.error === "setup") return { ok: false, error: data.message };
-    return { ok: false, error: (data && data.error) || `Art Lister said ${res.status}.` };
-  }
-  return { ok: true, data };
+  await creating;
 }
 
-async function photo(path) {
-  // Returns the photo as a data URL so the page can turn it into a File for the upload box.
-  try {
-    const res = await fetch(APP + path);
-    if (!res.ok) return { ok: false, error: `Couldn't load photo (${res.status}).` };
-    const blob = await res.blob();
-    const buf = new Uint8Array(await blob.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-    return { ok: true, dataUrl: `data:${blob.type || "image/jpeg"};base64,${btoa(bin)}` };
-  } catch (e) {
-    return { ok: false, offline: true, error: "Art Lister isn't running." };
+async function call(req) {
+  await ensureOffscreen();
+  const values = await chrome.storage.local.get(["settings", "useOPFS"]);
+  const res = await chrome.runtime.sendMessage({ target: "offscreen", req, values });
+  return res || { ok: false, error: "No answer from Art Lister." };
+}
+
+async function openApp(hash = "") {
+  // Find an Art Lister tab that's already open (works for our own pages without extra permissions).
+  const open = (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).filter((c) => (c.documentUrl || "").startsWith(APP_URL));
+  if (open.length) {
+    await chrome.tabs.update(open[0].tabId, { active: true, url: APP_URL + hash });
+    await chrome.windows.update(open[0].windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url: APP_URL + hash });
   }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg && msg.type === "api") {
-    api(msg.path, msg).then(sendResponse);
+  if (!msg || msg.target === "offscreen") return false;
+  if (msg.type === "call") {
+    call(msg.req).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
     return true;
   }
-  if (msg && msg.type === "photo") {
-    photo(msg.path).then(sendResponse);
+  if (msg.type === "openApp") {
+    openApp(msg.hash || "").then(() => sendResponse({ ok: true }));
     return true;
   }
-  if (msg && msg.type === "showCard") {
+  if (msg.type === "showCard") {
     // From the popup: put the card on the current tab, even if it's not a page we recognize.
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
       if (!tab) return sendResponse({ ok: false });
@@ -63,3 +61,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   return false;
 });
+
+// First install: open Art Lister so she can choose her art folder.
+chrome.runtime.onInstalled.addListener((d) => { if (d.reason === "install") openApp("#setup"); });

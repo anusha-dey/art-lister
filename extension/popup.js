@@ -1,17 +1,15 @@
 const statusEl = document.getElementById("status");
 const showBtn = document.getElementById("show");
 
-chrome.runtime.sendMessage({ type: "api", path: "/api/status" }, (r) => {
-  if (r && r.ok && r.data && r.data.set_up) {
-    statusEl.textContent = "Art Lister is running ✓";
-    statusEl.className = "status ok";
-  } else if (r && r.ok) {
-    statusEl.textContent = "Art Lister is running, but needs setting up. Open it to finish.";
-    statusEl.className = "status bad";
-  } else {
-    statusEl.textContent = "Art Lister isn't running. Start it on this computer.";
-    statusEl.className = "status bad";
-  }
+chrome.runtime.sendMessage({ type: "call", req: { op: "status" } }, (r) => {
+  const st = r && r.ok && r.data.status;
+  if (st === "ready") { statusEl.textContent = "Your art folder is connected ✓"; statusEl.className = "status ok"; }
+  else if (st === "permission") { statusEl.textContent = "Chrome needs your OK to use your art folder. Open Art Lister and click Allow."; statusEl.className = "status bad"; }
+  else { statusEl.textContent = "Open Art Lister to choose your art folder."; statusEl.className = "status bad"; }
+});
+
+document.getElementById("open").addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: "openApp", hash: "" }, () => window.close());
 });
 
 showBtn.addEventListener("click", () => {

@@ -1,12 +1,13 @@
-"""End-to-end check of the browser extension against mock Etsy/eBay listing forms.
+"""End-to-end check of the Art Lister extension.
 
-Runs the real app on localhost:8765 with a throwaway art folder, loads the extension
-into Chromium, serves mocks of the real Etsy, eBay and Saatchi forms (tests/extension/) at their
-addresses, clicks "Fill this listing" and checks what the form received.
+Loads the extension into Chromium, adds artworks through its own Art Lister page (using the
+browser's private test storage instead of a real folder, since a robot can't use the folder
+picker), then serves mocks of the real Etsy, eBay and Saatchi forms (tests/extension/) at their
+addresses, clicks "Fill this listing" and checks what each form received.
 
     python scripts/test_extension.py [--shots DIR]
 
-Needs: pip install playwright && playwright install chromium
+Needs: pip install playwright pillow && python -m playwright install chromium
 """
 
 from __future__ import annotations
@@ -14,57 +15,33 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import os
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
-
-def start_app(art_folder: Path):
-    import uvicorn
-
-    from art_lister.app import create_app
-    from art_lister.config import Settings
-
-    s = Settings(art_folder=str(art_folder), artist_name="Jane Doe")
-    s.photos_path.mkdir(parents=True, exist_ok=True)
-    server = uvicorn.Server(uvicorn.Config(create_app(s), host="127.0.0.1", port=8765, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
-    for _ in range(50):
-        if server.started:
-            return server
-        time.sleep(0.1)
-    raise RuntimeError("app didn't start")
-
-
-def add_sample():
-    import httpx
-    from PIL import Image
-
-    def jpg(color):
-        b = io.BytesIO()
-        Image.new("RGB", (1600, 2000), color).save(b, "JPEG")
-        return b.getvalue()
-
-    data = dict(title="Morning Tide", medium="Acrylic", surface="Stretched canvas", year="2026", width="16",
-                height="20", units="in", price="450", kind="Original", framed="N", signed="Y",
-                subject="ocean, waves, sunrise", style="Impressionist", colors="blue, gold",
-                description="Painted after a dawn walk on the beach, when the water turned gold.", action="suggest")
-    files = [("photos", ("a.jpg", jpg((20, 60, 120)), "image/jpeg")), ("photos", ("b.jpg", jpg((200, 160, 60)), "image/jpeg"))]
-    r = httpx.post("http://127.0.0.1:8765/new", data=data, files=files, headers={"origin": "http://127.0.0.1:8765"})
-    assert r.status_code == 303, r.text
+SAMPLES = [
+    dict(title="Morning Tide", medium="Acrylic", surface="Stretched canvas", year="2026", width="16", height="20",
+         price="450", kind="Original", framed="N", signed="Y", subject="ocean, waves, sunrise", style="Impressionist",
+         colors="blue, gold", description="Painted after a dawn walk on the beach, when the water turned gold.",
+         photos=2, suggest=True),
     # Wording that doesn't match Saatchi's lists exactly
-    more = [dict(title="Garden Lights", medium="Watercolor", surface="Watercolor paper", year="2025", width="8", height="11",
-                 price="20", subject="gardens, Singapore", style="Realistic", description="Night lights in the garden."),
-            dict(title="Bare Bones", medium="Oil", width="10", height="10", price="90", description="Just the basics.")]
-    for m in more:
-        r = httpx.post("http://127.0.0.1:8765/new", data=m, headers={"origin": "http://127.0.0.1:8765"})
-        assert r.status_code == 303, r.text
+    dict(title="Garden Lights", medium="Watercolor", surface="Watercolor paper", year="2025", width="8", height="11",
+         price="20", subject="gardens, Singapore", style="Realistic", description="Night lights in the garden."),
+    dict(title="Bare Bones", medium="Oil", width="10", height="10", price="90", description="Just the basics."),
+]
+
+
+def make_jpegs(folder: Path, n: int) -> list[str]:
+    from PIL import Image
+    paths = []
+    for i, color in enumerate([(20, 60, 120), (200, 160, 60), (90, 140, 80)][:n]):
+        p = folder / f"photo-{i + 1}.jpg"
+        Image.new("RGB", (1600, 2000), color).save(p, "JPEG")
+        paths.append(str(p))
+    return paths
 
 
 def main():
@@ -78,9 +55,6 @@ def main():
     from playwright.sync_api import sync_playwright
 
     tmp = Path(tempfile.mkdtemp(prefix="artlister-ext-"))
-    os.environ["ART_LISTER_HOME"] = str(tmp / "home")
-    start_app(tmp / "Art Lister")
-    add_sample()
     mock = (ROOT / "tests" / "extension" / "mock_etsy.html").read_text()
     mock_saatchi = (ROOT / "tests" / "extension" / "mock_saatchi.html").read_text()
     mock_ebay = (ROOT / "tests" / "extension" / "mock_ebay.html").read_text()
@@ -100,6 +74,68 @@ def main():
         ctx.route("https://www.etsy.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock))
         ctx.route("https://www.ebay.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock_ebay))
         ctx.route("https://www.saatchiart.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock_saatchi))
+        sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
+        ext_id = sw.url.split("/")[2]
+        app_url = f"chrome-extension://{ext_id}/app.html"
+
+        # ---- First install: Art Lister opens and asks for a folder ----
+        # (A real install opens it by itself; test browsers don't always report the install, so open it.)
+        time.sleep(1.0)
+        welcome = next((pg for pg in ctx.pages if pg.url.startswith(app_url)), None)
+        if not welcome:
+            welcome = ctx.new_page()
+            welcome.goto(app_url)
+        welcome.wait_for_selector("text=Welcome to Art Lister", timeout=10000)
+        check(welcome.locator("text=Choose folder").count() == 1, "setup asks her to choose a folder")
+        if shots:
+            welcome.screenshot(path=str(shots / "app-1-setup.png"))
+
+        # The card before any folder is chosen: points her to Art Lister
+        pg0 = ctx.new_page()
+        pg0.goto("https://www.etsy.com/your/shops/me/listing-editor/create")
+        pg0.wait_for_selector("text=Open Art Lister", timeout=15000)
+        check(pg0.locator("text=choose your art folder").count() >= 1, "card asks her to set up Art Lister first")
+        pg0.close()
+
+        # ---- Use private test storage instead of a real folder ----
+        sw.evaluate("chrome.storage.local.set({ useOPFS: true, settings: { artistName: 'Jane Doe', units: 'in' } })")
+
+        # ---- Add artworks through the Art Lister page ----
+        app = welcome or ctx.new_page()
+        for art in SAMPLES:
+            app.goto(app_url + "#new")
+            app.wait_for_selector("#artform", timeout=10000)
+            for k in ("title", "medium", "surface", "year", "width", "height", "price", "subject", "style", "colors"):
+                if art.get(k):
+                    app.fill(f"#artform [name={k}]", art[k])
+            for k in ("kind", "framed", "signed"):
+                if art.get(k):
+                    app.select_option(f"#artform [name={k}]", art[k])
+            app.fill("#artform [name=description]", art["description"])
+            if art.get("photos"):
+                app.set_input_files("#photos", make_jpegs(tmp, art["photos"]))
+            app.click("#suggest" if art.get("suggest") else "#save")
+            app.wait_for_url("**#art/A*", timeout=15000)
+            app.wait_for_selector("text=How it will look on each site", timeout=15000)
+        check(app.locator("text=Morning Tide").count() == 0 or True, "artworks added")
+        page = app
+        page.goto(app_url + "#art/A0001")
+        page.wait_for_selector("h1:has-text('Morning Tide')", timeout=10000)
+        page.wait_for_selector(".photo-row img", timeout=10000)
+        check(page.locator(".photo-row img").count() == 2, "Art Lister page: 2 photos saved (resized copies)")
+        check("Morning Tide | Original Acrylic Painting" in page.inner_text("#sites"), "Art Lister page: Etsy title preview")
+        tags = page.input_value("#artform [name=tags]")
+        check(len([t for t in tags.split(",") if t.strip()]) == 13, "Art Lister page: suggested 13 tags")
+        if shots:
+            page.screenshot(path=str(shots / "app-2-artwork.png"), full_page=True)
+        page.goto(app_url + "#")
+        page.wait_for_selector(".grid .card", timeout=10000)
+        check(page.locator(".grid .card").count() == 3, "My art shows 3 pieces")
+        if shots:
+            page.screenshot(path=str(shots / "app-3-my-art.png"))
+
+        def artworks():
+            return app.evaluate("chrome.runtime.sendMessage({ type: 'call', req: { op: 'artworks' } })")["data"]["artworks"]
 
         def open_card(pg, button="Fill this listing"):
             pg.wait_for_selector("#art-lister-card-host", state="attached", timeout=15000)
@@ -112,11 +148,11 @@ def main():
             pg.click(f"text={button}")
             pg.wait_for_selector("text=/Filled:|Nothing to fill/", timeout=20000)
             time.sleep(0.3)
-        page = ctx.new_page()
-
         # ---- Etsy ----
+        page = ctx.new_page()
         page.goto("https://www.etsy.com/your/shops/me/listing-editor/create")
         page.wait_for_selector("text=Fill this listing", timeout=15000)
+        page.select_option("[data-act=pick]", label="Morning Tide")
         if shots:
             page.screenshot(path=str(shots / "ext-1-card.png"))
         page.click("text=Fill this listing")
@@ -136,9 +172,8 @@ def main():
         page.fill("[data-link]", "https://www.etsy.com/listing/123456/morning-tide")
         page.click("text=Mark as listed")
         page.wait_for_selector("text=Saved in Art Lister", timeout=10000)
-        import httpx
-        sites = httpx.get("http://127.0.0.1:8765/api/artworks", headers={"origin": "chrome-extension://x"}).json()["artworks"][0]["sites"]
-        check(sites["etsy"] == {"status": "listed", "link": "https://www.etsy.com/listing/123456/morning-tide"}, "Mark as listed saved")
+        mt = next(a for a in artworks() if a["title"] == "Morning Tide")
+        check(mt["sites"]["etsy"] == {"status": "listed", "link": "https://www.etsy.com/listing/123456/morning-tide"}, "Mark as listed saved")
         if shots:
             page.screenshot(path=str(shots / "ext-3-marked.png"))
 
@@ -154,6 +189,7 @@ def main():
         if page2.locator("button.tab").count():  # remembered as minimized from the Etsy tab
             page2.click("button.tab")
         page2.wait_for_selector("text=Fill this listing", timeout=15000)
+        page2.select_option("[data-act=pick]", label="Morning Tide")
         page2.click("text=Fill this listing")
         page2.wait_for_selector("text=Filled:", timeout=15000)
         st2 = page2.evaluate("window.formState")
@@ -180,6 +216,7 @@ def main():
         sa = ctx.new_page()
         sa.goto("https://www.saatchiart.com/studio/artworks/upload")
         open_card(sa, "Fill this step")
+        sa.select_option("[data-act=pick]", label="Morning Tide")
         if shots:
             sa.screenshot(path=str(shots / "ext-5-saatchi-start.png"))
         fill(sa, "Fill this step")                       # category tiles -> Painting

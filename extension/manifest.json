@@ -1,15 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Art Lister",
-  "version": "0.2.1",
-  "description": "Fills in new Etsy, eBay and Saatchi Art listings from the Art Lister app on your computer.",
-  "minimum_chrome_version": "116",
-  "permissions": ["storage", "activeTab", "scripting"],
-  "host_permissions": [
-    "http://localhost:8765/*",
-    "http://127.0.0.1:8765/*"
+  "version": "0.3.0",
+  "description": "Keep your artwork in one place and fill in new Etsy, eBay and Saatchi Art listings with one click.",
+  "minimum_chrome_version": "122",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "offscreen",
+    "unlimitedStorage"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": [
@@ -19,14 +23,28 @@
         "https://www.ebay.com/lstng*",
         "https://www.saatchiart.com/*"
       ],
-      "js": ["sites.js", "filler.js", "content.js"],
+      "js": [
+        "sites.js",
+        "filler.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "action": {
     "default_title": "Art Lister",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
 }

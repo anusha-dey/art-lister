@@ -16,6 +16,6 @@ out = ROOT / "dist" / f"art-lister-extension-{version}.zip"
 out.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for p in sorted(EXT.rglob("*")):
-        if p.is_file() and not p.name.startswith(".") and p.name != "README.md":
+        if p.is_file() and not p.name.startswith(".") and p.name not in ("README.md", "package.json"):
             z.write(p, p.relative_to(EXT).as_posix())
 print(out)

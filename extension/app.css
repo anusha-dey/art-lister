@@ -119,3 +119,10 @@ h3.site:first-of-type { border-top: 0; padding-top: 0; }
 .setup { max-width: 640px; margin: 2rem auto; }
 .upload-card details { margin-top: auto; }
 .upload-card details select, .upload-card details input { width: 100%; margin: .35rem 0; font: inherit; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 8px; }
+.thumbs-new { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.thumbs-new img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.center { text-align: center; }
+.big-note { font-size: 1.05rem; }
+.top nav button.linkish { background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; }
+.saving { opacity: .6; pointer-events: none; }
+[hidden] { display: none !important; }
