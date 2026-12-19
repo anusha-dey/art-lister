@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
 
 SAMPLES = [
     dict(title="Morning Tide", medium="Acrylic", surface="Stretched canvas", year="2026", width="16", height="20",
