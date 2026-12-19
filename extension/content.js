@@ -116,6 +116,7 @@
     if (!r.filled.length && !r.photos) h += `<div class="note warn">Nothing to fill on this ${site.multiStep ? "step" : "page"}.</div>`;
     else h += `<div class="note ok">Filled: ${esc(r.filled.join(", "))}${esc(photoText)}.</div>`;
     if (site.multiStep && site.stepHint) h += `<div class="muted" style="margin-top:6px">${esc(site.stepHint)}</div>`;
+    if (r.skipped && r.skipped.length) h += `<div class="note warn"><b>Please choose yourself on this ${site.multiStep ? "step" : "page"}:</b> ${esc(r.skipped.join(", "))}<br><span class="muted">No close match in ${esc(site.name)}'s list, or it's empty in Art Lister.</span></div>`;
     const todo = [...r.missed.map((m) => `${m} (couldn't find the box)`), ...(r.photosFailed ? ["Photos: add them from your art folder"] : []), ...site.leftForHer];
     if (todo.length) h += `<div class="note warn">Please do yourself:<ul>${todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
     h += `<div class="muted" style="margin-top:6px">Check everything, then publish on ${esc(site.name)}. Art Lister never clicks Publish.</div>`;

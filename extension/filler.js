@@ -78,7 +78,7 @@
     if (value === undefined || value === null || value === "") return false;
     el.focus && el.focus();
     if (el.tagName === "SELECT") {
-      const opt = matchOption(el.options, value);
+      const opt = (typeof value === "function" || value instanceof RegExp) ? matchOption(el.options, value) : bestOption([...el.options], value);
       if (!opt) return false;
       el.value = opt.value;
       fire(el, "input", "change");
@@ -197,13 +197,25 @@
   // Pick the best option for `value`: exact text, then "2020-Now 2020 to Now"-style labels,
   // then an option contained in her value ("Stretched canvas" -> "Canvas", longest first),
   // then same first 7 letters ("Impressionist" -> "Impressionism").
+  // Pick the site's option that best matches her wording. `value` may be one string or a list of
+  // candidates in order of preference (e.g. ["gardens", "Garden", "Botanic", "Nature"]).
+  // Tries: exact, singular/plural, "2020-Now 2020 to Now"-style labels, an option contained in
+  // her words ("Stretched canvas" -> "Canvas"), then the same first 6 letters ("Realistic" -> "Realism").
+  const singular = (t) => t.split(" ").map((w) => w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")).join(" ");
   function bestOption(elements, value) {
-    const want = norm(String(value)).toLowerCase();
-    const opts = elements.map((o) => [o, norm(o.textContent).toLowerCase()]);
+    const candidates = [].concat(value).filter(Boolean).map((v) => norm(String(v)).toLowerCase());
+    const opts = elements.map((o) => [o, norm(o.textContent).toLowerCase()])
+      .filter(([o, t]) => t && !/^(select|choose|search)\b/.test(t) && !(o.tagName === "OPTION" && o.value === "" && /select|choose/i.test(t)));
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return (opts.find(([, t]) => t === want) || opts.find(([, t]) => t.startsWith(want + " ")) ||
-      opts.filter(([, t]) => t.length > 2 && new RegExp("\\b" + esc(t) + "\\b").test(want)).sort((a, b) => b[1].length - a[1].length)[0] ||
-      (want.length >= 7 ? opts.find(([, t]) => t.slice(0, 7) === want.slice(0, 7)) : null) || [])[0];
+    for (const want of candidates) {
+      const hit = opts.find(([, t]) => t === want) ||
+        opts.find(([, t]) => singular(t) === singular(want)) ||
+        opts.find(([, t]) => t.startsWith(want + " ")) ||
+        opts.filter(([, t]) => t.length > 2 && t !== "other" && new RegExp("\\b" + esc(t) + "s?\\b").test(want)).sort((x, y) => y[1].length - x[1].length)[0] ||
+        (want.length >= 6 ? opts.find(([, t]) => t.length >= 6 && t.slice(0, 6) === want.slice(0, 6)) : null);
+      if (hit) return hit[0];
+    }
+    return null;
   }
 
   function press(el) {
@@ -211,22 +223,27 @@
     el.click();
   }
 
-  // Search-and-pick lists (Saatchi's Medium / Materials / Style): type, then click the matching suggestion.
-  // Only picks from the site's own list; never leaves made-up text behind.
+  // Search-and-pick lists (Saatchi's Medium / Materials / Style). Opens the list, picks the best of the
+  // site's own options, and types only that option's exact name if the list needs filtering.
+  // Never leaves made-up text behind. `values` = list of picks; each pick = string or list of candidates.
   async function pickCombo(input, values) {
+    const listOf = () => document.getElementById(input.getAttribute("aria-controls") || "") ||
+      document.getElementById(input.id + "-listbox") || input.closest("div").parentElement;
+    const options = () => [...listOf().querySelectorAll("[role='option']")];
+    const type = async (text) => { nativeSet(input, text); fire(input, "input"); await sleep(350); };
     let n = 0;
-    for (const v of [].concat(values)) {
-      if (!v) continue;
-      input.focus();
-      press(input);
-      nativeSet(input, String(v));
-      fire(input, "input");
-      await sleep(350);
-      const list = document.getElementById(input.getAttribute("aria-controls") || "") ||
-        document.getElementById(input.id + "-listbox") || input.closest("div").parentElement;
-      const opt = bestOption([...list.querySelectorAll("[role='option']")], v);
-      if (opt) { press(opt); n++; await sleep(200); }
-      else { nativeSet(input, ""); fire(input, "input"); }
+    for (const pick of [].concat(values).map((v) => (Array.isArray(v) ? v : [v]))) {
+      if (!pick.filter(Boolean).length) continue;
+      input.focus(); press(input); await sleep(250);
+      let opt = bestOption(options(), pick);
+      if (!opt && !options().length) { await type(String(pick[0])); opt = bestOption(options(), pick); }
+      if (opt && !visible(opt)) {
+        const name = norm(opt.textContent);
+        await type(name);
+        opt = options().find((o) => norm(o.textContent).toLowerCase() === name.toLowerCase()) || opt;
+      }
+      if (opt) { press(opt); n++; await sleep(250); }
+      else if (input.value) { await type(""); }
     }
     key(input, "Escape", 27);
     return n;
@@ -280,14 +297,22 @@
   // Run a site recipe against the page. Returns { filled: [names], missed: [names] }.
   async function fillAll(recipe, data) {
     const used = new Set();
-    const filled = [], missed = [];
+    const filled = [], missed = [], skipped = [];
+    // A box for this field is on screen (so she should pick it herself if we couldn't).
+    const onPage = (spec) => {
+      if (spec.type === "radio") return [...document.querySelectorAll(`input[type=radio][name="${spec.radioName}"]`)]
+        .some((x) => visible(x) || [...(x.labels || [])].some(visible) || visible(x.closest("label")));
+      if (spec.type === "button" || spec.type === "menus" || spec.type === "ticks") return false;
+      return !!findField(spec, used);
+    };
+    const couldnt = (spec) => { if (!spec.optional) missed.push(spec.name); else if (spec.askIfEmpty && onPage(spec)) skipped.push(spec.name); };
     for (const spec of recipe.fields) {
       const value = spec.type === "choice" ? spec.option(data) : (typeof spec.value === "function" ? spec.value(data) : spec.value);
-      if (value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length)) continue;
+      if (value === undefined || value === null || value === "" || (Array.isArray(value) && !value.flat().filter(Boolean).length)) { couldnt(spec); continue; }
       try {
         if (spec.type === "choice") {
           if (await chooseOption(spec, value)) filled.push(spec.name);
-          else if (!spec.optional) missed.push(spec.name);
+          else couldnt(spec);
           continue;
         }
         if (spec.type === "menus") {
@@ -308,7 +333,7 @@
           const test = tester(value);
           const r = radios.find((x) => test(labelText(x)) || test(x.value) || test((x.closest("label") || {}).textContent || ""));
           if (r) { if (!r.checked) press(r); fire(r, "change"); filled.push(spec.name); if (spec.waitAfter) await sleep(spec.waitAfter); }
-          else if (radios.length && !spec.optional) missed.push(spec.name);
+          else if (radios.length) couldnt(spec);
           continue;
         }
         if (spec.type === "button") {
@@ -322,7 +347,7 @@
           const el = findField(spec, used);
           if (!el) { if (!spec.optional) missed.push(spec.name); continue; }
           used.add(el);
-          if (await pickCombo(el, value)) { highlight(el); filled.push(spec.name); } else if (!spec.optional) missed.push(spec.name);
+          if (await pickCombo(el, value)) { highlight(el); filled.push(spec.name); } else { used.delete(el); couldnt(spec); }
           continue;
         }
         if (spec.type === "ticks") {
@@ -336,14 +361,15 @@
         let ok;
         if (spec.type === "tags") ok = (await typeTags(el, value)) > 0;
         else if (spec.type === "richtext" || el.tagName === "IFRAME" || el.isContentEditable) ok = await setRichText(el, value);
-        else ok = await setValue(el, Array.isArray(value) ? value.join(", ") : value);
-        if (ok) { highlight(el); filled.push(spec.name); } else if (!spec.optional) missed.push(spec.name);
+        // Dropdowns get the candidate list as a list; text boxes get it joined.
+        else ok = await setValue(el, Array.isArray(value) && el.tagName !== "SELECT" ? value.join(", ") : value);
+        if (ok) { highlight(el); filled.push(spec.name); } else { used.delete(el); couldnt(spec); }
       } catch (e) {
         if (!spec.optional) missed.push(spec.name);
       }
       await sleep(40);
     }
-    return { filled, missed };
+    return { filled, missed, skipped };
   }
 
   window.ArtListerFiller = { fillAll, attachFiles, dataUrlToFile, findField, labelText, setValue, setRichText, pickFromMenu, pickCombo, bestOption };

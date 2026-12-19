@@ -58,6 +58,13 @@ def add_sample():
     files = [("photos", ("a.jpg", jpg((20, 60, 120)), "image/jpeg")), ("photos", ("b.jpg", jpg((200, 160, 60)), "image/jpeg"))]
     r = httpx.post("http://127.0.0.1:8765/new", data=data, files=files, headers={"origin": "http://127.0.0.1:8765"})
     assert r.status_code == 303, r.text
+    # Wording that doesn't match Saatchi's lists exactly
+    more = [dict(title="Garden Lights", medium="Watercolor", surface="Watercolor paper", year="2025", width="8", height="11",
+                 price="20", subject="gardens, Singapore", style="Realistic", description="Night lights in the garden."),
+            dict(title="Bare Bones", medium="Oil", width="10", height="10", price="90", description="Just the basics.")]
+    for m in more:
+        r = httpx.post("http://127.0.0.1:8765/new", data=m, headers={"origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 303, r.text
 
 
 def main():
@@ -207,6 +214,35 @@ def main():
         check(st3.get("fax") == "" and st3.get("submitted") is False, "Saatchi: bot-trap untouched, never submits")
         if shots:
             sa.screenshot(path=str(shots / "ext-7-saatchi-price.png"))
+
+        # ---- Saatchi About step with wording that isn't in Saatchi's lists ----
+        def saatchi_about(title):
+            pg = ctx.new_page()
+            pg.goto("https://www.saatchiart.com/studio/artworks/upload")
+            open_card(pg, "Fill this step")
+            pg.select_option("[data-act=pick]", label=title)
+            pg.evaluate("goStep(2)")
+            fill(pg, "Fill this step")
+            return pg, pg.evaluate("window.formState")
+
+        pg, st4 = saatchi_about("Garden Lights")
+        print(json.dumps({k: st4.get(k) for k in ("mediums", "materials", "subject", "styles")}))
+        check(st4.get("mediums") == ["Watercolor"] and st4.get("materials") == ["Paper"], "Saatchi: 'Watercolor paper' -> Paper")
+        check(st4.get("subject") == "Garden", "Saatchi: 'gardens' -> Garden")
+        check(st4.get("styles") == ["Realism"], "Saatchi: 'Realistic' -> Realism")
+        check(pg.locator("text=Please choose yourself").count() == 0, "Saatchi: nothing left to choose when all matched")
+        if shots:
+            pg.screenshot(path=str(shots / "ext-8-saatchi-matching.png"))
+
+        pg, st5 = saatchi_about("Bare Bones")
+        card = pg.locator("#art-lister-card-host .card").inner_text()  # (pierces the card's shadow DOM)
+        print("CARD:", card.replace("\n", " | ")[:400])
+        check(st5.get("mediums") == ["Oil"] and st5.get("materials") == [] and not st5.get("subject"), "Saatchi: fills what it has")
+        check("Please choose yourself" in card and all(w in card for w in ("Materials", "Subject", "Style")),
+              "Saatchi: tells her which boxes to choose herself")
+        check(pg.evaluate("document.getElementById('uploader-about-materials').value") == "", "Saatchi: no stray typed text left in pickers")
+        if shots:
+            pg.screenshot(path=str(shots / "ext-9-saatchi-choose-yourself.png"))
 
         # A page that isn't a listing form gets no card
         page3 = ctx.new_page()

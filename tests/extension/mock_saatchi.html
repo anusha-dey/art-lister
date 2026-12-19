@@ -27,7 +27,7 @@
   <div class="row"><label for="uploader-about-year">Year</label><select id="uploader-about-year"><option>Year</option><option>2026</option><option>2025</option><option>2024</option></select></div>
   <div class="row"><label for="uploader-about-mediums">Medium</label><input type="text" id="uploader-about-mediums" role="combobox" aria-controls="uploader-about-mediums-listbox" placeholder="Search or select a medium"><ul id="uploader-about-mediums-listbox" role="listbox"></ul><div class="chips" id="mediums-chips"></div></div>
   <div class="row"><label for="uploader-about-materials">Materials</label><input type="text" id="uploader-about-materials" role="combobox" aria-controls="uploader-about-materials-listbox" placeholder="Search or select a material"><ul id="uploader-about-materials-listbox" role="listbox"></ul><div class="chips" id="materials-chips"></div></div>
-  <div class="row"><label for="uploader-about-subject">Subject</label><select id="uploader-about-subject"><option>Select a subject</option><option>Other</option><option>Abstract</option><option>Beach</option><option>Landscape</option><option>Ocean</option><option>Seascape</option></select></div>
+  <div class="row"><label for="uploader-about-subject">Subject</label><select id="uploader-about-subject"><option value="">Select a subject</option><option>Other</option><option>Abstract</option><option>Animal</option><option>Architecture</option><option>Beach</option><option>Boat</option><option>Body</option><option>Botanic</option><option>Calligraphy</option><option>Car</option><option>Cartoon</option><option>Cats</option><option>Children</option><option>Christmas</option><option>Cinema</option><option>Cities</option><option>Classical Mythology</option><option>Comics</option><option>Dogs</option><option>Erotic</option><option>Family</option><option>Famous</option><option>Fantasy</option><option>Fashion</option><option>Floral</option><option>Food &amp; Drink</option><option>Garden</option><option>Geometric</option><option>Graffiti</option><option>Health &amp; Beauty</option><option>Holiday</option><option>Home</option><option>Horse</option><option>Humor</option><option>Jesus</option><option>Landscape</option><option>Language</option><option>Light</option><option>Love</option><option>Men</option><option>Mountain</option><option>Music</option><option>Nature</option><option>Nude</option><option>Ocean</option><option>Outer Space</option><option>Patterns</option><option>People</option><option>Performing Arts</option><option>Politics</option><option>Pop Culture/Celebrity</option><option>Religion</option><option>Rural Life</option><option>Science/Technology</option><option>Seascape</option><option>Sports</option><option>Still Life</option><option>Sunrise</option><option>Sunset</option><option>Time</option><option>Transportation</option><option>Travel</option><option>Typography</option><option>Water</option><option>Wildlife</option><option>Women</option></select></div>
   <div class="row"><label for="uploader-about-styles">Style</label><input type="text" id="uploader-about-styles" role="combobox" aria-controls="uploader-about-styles-listbox" placeholder="Search or select a style"><ul id="uploader-about-styles-listbox" role="listbox"></ul><div class="chips" id="styles-chips"></div></div>
   <div class="row"><label for="uploader-about-keywords">Keywords</label><div><input type="text" id="uploader-about-keywords" name="keywords"></div><button type="button" id="kw-add">Add</button><div class="chips" id="kw-chips"></div></div>
   <div class="row"><label for="uploader-about-description">Description</label><textarea id="uploader-about-description" name="description" rows="5"></textarea></div></section>
@@ -72,13 +72,22 @@
   watch("#uploader-price-details-price", "price");
   document.querySelectorAll("input[type=radio]").forEach((r) => r.addEventListener("change", () => { formState[r.name] = r.value; if (r.name === "uploader-price-details-availability") document.getElementById("price-row").hidden = r.value !== "for-sale"; }));
   // Search-and-pick lists: only the site's own options can be chosen.
-  const lists = { mediums: ["Acrylic", "Gouache", "Ink", "Oil", "Watercolor"], materials: ["Canvas", "Linen", "Paper", "Wood"], styles: ["Abstract", "Expressionism", "Impressionism", "Realism"] };
+  // Saatchi's real lists (from the saved About page)
+  const lists = {
+    mediums: ["Acrylic", "Airbrush", "Casein", "Enamel", "Encaustic", "Gesso", "Glazing", "Gold Leaf", "Gouache", "Household Paint", "Ink", "Oil", "Oil Stick", "Pastel", "Plaster", "Resin", "Spray Paint", "Tempera", "Watercolor"],
+    materials: ["Aluminum", "Canvas", "Corrugated Cardboard", "Ceramic", "Fabric", "Found Objects", "Glass", "Hardboard", "Linen", "MDF", "Metal", "Paper", "Plastic", "Plexiglass", "Plywood", "Silk", "Wood", "Other", "Pressed Cardboard"],
+    styles: ["Abstract", "Abstract Expressionism", "Algorithmic", "Antique", "Art Deco", "Art Nouveau", "Artificial Intelligence", "Baroque", "Bauhaus", "Black & White", "Classicism", "Color Field Painting", "Conceptual", "Contemporary", "Cubism", "Dada", "Digital Art", "Documentary", "Expressionism", "Fauvism", "Figurative", "Folk", "Fractal", "Futurism", "Generative", "Geometric", "Glitch", "Graphics and Animation", "Illustration", "Impressionism", "Installation Art", "Kinetic", "Minimalism", "Modernism", "Mural", "Neo-Impressionism", "Neoclassicism", "Op Art", "Painterly Abstraction", "Photorealism", "Pop Art", "Portraiture", "Post-Impressionism", "Realism", "Renaissance", "Rococo", "Romanticism", "Street Art", "Surrealism", "Symbolism", "Vintage"],
+  };
   for (const [k, opts] of Object.entries(lists)) {
     const input = document.getElementById("uploader-about-" + k), lb = document.getElementById(input.getAttribute("aria-controls"));
-    input.addEventListener("input", () => {
+    const render = () => {
       const q = input.value.trim().toLowerCase();
-      lb.innerHTML = q ? opts.filter((o) => o.toLowerCase().includes(q) || q.includes(o.toLowerCase()) || o.toLowerCase().slice(0, 5) === q.slice(0, 5)).map((o) => `<li role="option">${o}</li>`).join("") : "";
-    });
+      lb.innerHTML = opts.filter((o) => o.toLowerCase().includes(q)).map((o) => `<li role="option">${o}</li>`).join("");
+      input.setAttribute("aria-expanded", "true");
+    };
+    input.addEventListener("input", render);
+    input.addEventListener("mousedown", render);
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { lb.innerHTML = ""; input.setAttribute("aria-expanded", "false"); } });
     lb.addEventListener("click", (e) => { const li = e.target.closest("li"); if (!li) return; formState[k].push(li.textContent); document.getElementById(k + "-chips").insertAdjacentHTML("beforeend", `<span>${li.textContent}</span>`); input.value = ""; lb.innerHTML = ""; });
   }
   const kw = document.getElementById("uploader-about-keywords");

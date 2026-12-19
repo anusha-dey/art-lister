@@ -71,11 +71,39 @@
     return t;
   }
 
+  // ---- Saatchi: turn her words into candidates for Saatchi's own lists ----
+  const words = (txt) => String(txt || "").toLowerCase().split(/\s*(?:,|;|\/|&|\band\b)\s*/).map((w) => w.trim()).filter(Boolean);
+  const expand = (list, table) => list.flatMap((w) => [w, ...(table[w] || table[w.replace(/s$/, "")] || [])]);
+
+  const SUBJECTS = {
+    ocean: ["Ocean", "Seascape", "Water"], sea: ["Seascape", "Ocean"], wave: ["Ocean", "Seascape"], waves: ["Ocean", "Seascape"],
+    coast: ["Beach", "Seascape"], shore: ["Beach"], lake: ["Water", "Landscape"], river: ["Water", "Landscape"],
+    flower: ["Floral", "Botanic"], rose: ["Floral"], plant: ["Botanic", "Garden"], tree: ["Nature", "Landscape"],
+    forest: ["Nature", "Landscape"], garden: ["Garden", "Botanic"], leaf: ["Botanic"],
+    city: ["Cities"], skyline: ["Cities", "Architecture"], street: ["Cities"], urban: ["Cities"], building: ["Architecture"],
+    hill: ["Landscape", "Mountain"], field: ["Landscape", "Rural Life"], farm: ["Rural Life"], sky: ["Landscape", "Nature"],
+    sun: ["Sunset", "Sunrise"], dawn: ["Sunrise"], dusk: ["Sunset"], night: ["Light", "Landscape"],
+    portrait: ["People"], face: ["People"], person: ["People"], woman: ["Women"], man: ["Men"], child: ["Children"], kid: ["Children"],
+    dog: ["Dogs"], cat: ["Cats"], bird: ["Wildlife", "Animal"], horse: ["Horse"], fish: ["Animal", "Water"],
+    fruit: ["Still Life", "Food & Drink"], vase: ["Still Life"], food: ["Food & Drink"], boat: ["Boat", "Seascape"],
+    space: ["Outer Space"], star: ["Outer Space"], pattern: ["Patterns"], shape: ["Geometric"], travel: ["Travel"],
+  };
+  const MATERIALS = {
+    "stretched canvas": ["Canvas"], "canvas board": ["Canvas"], "canvas panel": ["Canvas"], board: ["Hardboard"],
+    panel: ["Wood", "Hardboard"], "wood panel": ["Wood"], masonite: ["Hardboard"], "watercolor paper": ["Paper"],
+    cardboard: ["Pressed Cardboard"], "yupo": ["Plastic"], acrylic: ["Plexiglass"], "cotton paper": ["Paper"],
+  };
+  const STYLES = {
+    realistic: ["Realism", "Photorealism"], "hyper-realistic": ["Photorealism"], modern: ["Modernism", "Contemporary"],
+    abstract: ["Abstract"], "semi-abstract": ["Abstract"], impressionist: ["Impressionism"], expressionist: ["Expressionism"],
+    minimalist: ["Minimalism"], minimal: ["Minimalism"], pop: ["Pop Art"], folk: ["Folk"], illustrative: ["Illustration"],
+    surreal: ["Surrealism"], surrealist: ["Surrealism"], loose: ["Painterly Abstraction", "Impressionism"], geometric: ["Geometric"],
+  };
   // Saatchi: one or more of its mediums, e.g. "Acrylic" (its list also has Oil, Watercolor, Ink...).
-  const saatchiMediums = (d) => String(d.medium || "").split(/\s*(?:,|\band\b|&|\/)\s*/).filter(Boolean).slice(0, 5);
-  // Select option matching any of her subjects ("ocean, waves" -> "Seascape"? no: only real matches).
-  const anyOf = (list) => (text) => (list || []).some((s) => text.toLowerCase() === String(s).toLowerCase() ||
-    text.toLowerCase().startsWith(String(s).toLowerCase()));
+  const saatchiMediums = (d) => words(d.medium).slice(0, 5);
+  const saatchiSubject = (d) => expand((d.subject || []).map((x) => String(x).toLowerCase().trim()), SUBJECTS);
+  const saatchiMaterials = (d) => (d.surface ? [expand([String(d.surface).toLowerCase().trim()], MATERIALS)] : []);
+  const saatchiStyles = (d) => words(d.style).slice(0, 5).map((w) => expand([w], STYLES));
   const stretched = (d) => (/stretched/i.test(d.surface || "") ? "yes" : /paper|panel|board|wood/i.test(d.surface || "") ? "no" : "");
 
   const SITES = [
@@ -128,25 +156,25 @@
         // Before step 1: category tiles (Painting, Drawing, ...)
         { name: "Category", type: "button", value: (d) => d.category, optional: true, waitAfter: 600 },
         // Step 2: About
-        { name: "Title", value: (d) => d.title, selectors: ["#uploader-about-title-input"], optional: true },
-        { name: "Year", value: (d) => d.year, selectors: ["#uploader-about-year"], optional: true },
-        { name: "Medium", type: "combo", value: (d) => saatchiMediums(d), selectors: ["#uploader-about-mediums"], optional: true },
-        { name: "Materials", type: "combo", value: (d) => d.surface, selectors: ["#uploader-about-materials"], optional: true },
-        { name: "Subject", type: "choice", option: (d) => anyOf(d.subject), selectors: ["#uploader-about-subject"], optional: true },
-        { name: "Style", type: "combo", value: (d) => d.style, selectors: ["#uploader-about-styles"], optional: true },
+        { name: "Title", value: (d) => d.title, selectors: ["#uploader-about-title-input"], optional: true, askIfEmpty: true },
+        { name: "Year", value: (d) => d.year, selectors: ["#uploader-about-year"], optional: true, askIfEmpty: true },
+        { name: "Medium", type: "combo", value: (d) => saatchiMediums(d), selectors: ["#uploader-about-mediums"], optional: true, askIfEmpty: true },
+        { name: "Materials", type: "combo", value: (d) => saatchiMaterials(d), selectors: ["#uploader-about-materials"], optional: true, askIfEmpty: true },
+        { name: "Subject", value: (d) => saatchiSubject(d), selectors: ["#uploader-about-subject"], optional: true, askIfEmpty: true },
+        { name: "Style", type: "combo", value: (d) => saatchiStyles(d), selectors: ["#uploader-about-styles"], optional: true, askIfEmpty: true },
         { name: "Keywords", type: "tags", value: (d) => d.tags, selectors: ["#uploader-about-keywords"], optional: true },
         { name: "Description", value: (d) => d.description, selectors: ["#uploader-about-description"], optional: true },
         // Step 3: Specifications
         { name: "Framed", type: "radio", radioName: "uploader-specifications-framed", value: (d) => (d.framed ? "yes" : "no"), optional: true },
-        { name: "Stretched canvas", type: "radio", radioName: "uploader-specifications-canvas-stretched", value: (d) => stretched(d), optional: true },
+        { name: "Stretched canvas", type: "radio", radioName: "uploader-specifications-canvas-stretched", value: (d) => stretched(d), optional: true, askIfEmpty: true },
         { name: "Multi-paneled", type: "radio", radioName: "uploader-specifications-multi-paneled", value: () => "no", optional: true },
-        { name: "Width", value: (d) => d.width, selectors: ["#uploader-specifications-size-width"], optional: true },
-        { name: "Height", value: (d) => d.height, selectors: ["#uploader-specifications-size-height"], optional: true },
-        { name: "Depth", value: (d) => d.depth || (/paper/i.test(d.surface || "") ? "0.1" : ""), selectors: ["#uploader-specifications-size-depth"], optional: true },
+        { name: "Width", value: (d) => d.width, selectors: ["#uploader-specifications-size-width"], optional: true, askIfEmpty: true },
+        { name: "Height", value: (d) => d.height, selectors: ["#uploader-specifications-size-height"], optional: true, askIfEmpty: true },
+        { name: "Depth", value: (d) => d.depth || (/paper/i.test(d.surface || "") ? "0.1" : ""), selectors: ["#uploader-specifications-size-depth"], optional: true, askIfEmpty: true },
         // Step 4: Purchasing Details (price appears after choosing "For sale")
         { name: "For sale", type: "radio", radioName: "uploader-price-details-availability", value: () => "for-sale", optional: true, waitAfter: 700 },
         { name: "Price", value: (d) => d.price, selectors: ["input[name*='price' i]:not([type=radio])", "#uploader-price-details-price"],
-          labels: [/^(artwork )?price\b/i, /\bprice\b/i], notLabels: [/shipping|print/i], optional: true },
+          labels: [/^(artwork )?price\b/i, /\bprice\b/i], notLabels: [/shipping|print/i], optional: true, askIfEmpty: true },
       ],
       photos: { selectors: ["input[type=file][multiple]"], skipIf: "button[aria-label^='Replace image']" },
       stepHint: "Then click Save & Continue on Saatchi, and Fill again on the next step.",
