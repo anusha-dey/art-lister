@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import threading
 import time
@@ -32,7 +33,8 @@ def main() -> None:
     print(f"Art folder: {settings.art_folder or '(not chosen yet)'}")
     print("Keep this window open while you use Art Lister. Close it to stop.")
 
-    threading.Thread(target=lambda: (time.sleep(1.2), webbrowser.open(url)), daemon=True).start()
+    if not os.environ.get("ART_LISTER_NO_BROWSER"):  # set in automated checks
+        threading.Thread(target=lambda: (time.sleep(1.2), webbrowser.open(url)), daemon=True).start()
     # Bound to 127.0.0.1 only: nothing else on the network can reach it.
     uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, log_level="warning")
 

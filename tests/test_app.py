@@ -84,7 +84,8 @@ def test_first_run_setup(tmp_path):
     assert c.get("/api/artworks").status_code == 503
 
     r = c.post("/setup/browse", data={"folder": ""}, follow_redirects=False)
-    assert picked.replace(" ", "%20") in r.headers["location"]
+    from urllib.parse import unquote
+    assert unquote(r.headers["location"]) == f"/setup?folder={picked}"
     r = c.post("/setup", data={"folder": picked, "artist_name": "Jane"}, follow_redirects=False)
     assert r.headers["location"].startswith("/?msg=All%20set")
     assert s.art_folder == picked and s.artist_name == "Jane"
@@ -100,7 +101,8 @@ def test_setup_rejects_relative_and_finds_existing(tmp_path):
     assert "error=" in r.headers["location"]
     existing = tmp_path / "old"
     Store(existing / "art-data.json").create(Artwork(title="Old one"))
-    assert "already has Art Lister art" in c.get(f"/setup?folder={existing}").text
+    from urllib.parse import quote
+    assert "already has Art Lister art" in c.get(f"/setup?folder={quote(str(existing))}").text
     r = c.post("/setup", data={"folder": str(existing)}, follow_redirects=False)
     assert "Welcome%20back" in r.headers["location"]
     assert "Old one" in c.get("/").text

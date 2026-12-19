@@ -1,0 +1,89 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  app-tests:
+    name: App tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Run tests
+        run: uv run --python 3.12 --extra dev pytest -v
+
+  windows-smoke:
+    name: Windows start-up (as she'd run it)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Check the .bat has Windows line endings
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes("Start Art Lister.bat")
+          $text = [Text.Encoding]::ASCII.GetString($bytes)
+          if ($text -notmatch "`r`n") { throw "Start Art Lister.bat lost its Windows (CRLF) line endings" }
+      - name: Start the app with "Start Art Lister.bat" and wait for it to answer
+        shell: pwsh
+        env:
+          ART_LISTER_HOME: ${{ runner.temp }}\artlister-home
+          ART_LISTER_NO_BROWSER: "1"
+        run: |
+          $log = "$env:RUNNER_TEMP\artlister.log"
+          $p = Start-Process -FilePath "cmd.exe" -ArgumentList '/c', '"Start Art Lister.bat"' -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 2
+            try { $r = Invoke-RestMethod http://127.0.0.1:8765/healthz -TimeoutSec 2; if ($r.ok) { $ok = $true; break } } catch {}
+          }
+          Get-Content $log, "$log.err" -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "Art Lister didn't start" }
+          # First run should send her to the folder setup page
+          $setup = Invoke-WebRequest http://127.0.0.1:8765/setup -UseBasicParsing
+          if ($setup.Content -notmatch "Welcome to Art Lister") { throw "Setup page didn't load" }
+          # Choose an art folder like she would, then check the home page and the extension feed
+          $folder = "$env:RUNNER_TEMP\OneDrive\Art Lister"
+          Invoke-WebRequest http://127.0.0.1:8765/setup -Method Post -Body @{ folder = $folder } -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue | Out-Null
+          if (-not (Test-Path "$folder\Photos")) { throw "Art folder wasn't created" }
+          $api = Invoke-RestMethod http://127.0.0.1:8765/api/status -Headers @{ Origin = "chrome-extension://test" }
+          if (-not $api.set_up) { throw "App didn't remember the art folder" }
+          Write-Host "Art Lister started and set up correctly on Windows."
+          Get-Process -Name python* -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Create the desktop shortcut
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-desktop-shortcut.ps1
+          $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Art Lister.lnk"
+          if (-not (Test-Path $lnk)) { throw "Shortcut wasn't created" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+          Write-Host "Shortcut points to: $target"
+          if ($target -notmatch "Start Art Lister.bat$") { throw "Shortcut points to the wrong file" }
+
+  extension-e2e:
+    name: Extension end-to-end (mock Etsy, eBay, Saatchi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -e ".[dev]" playwright
+          python -m playwright install --with-deps chromium
+      - name: Run
+        run: python scripts/test_extension.py --shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extension-screenshots
+          path: shots
