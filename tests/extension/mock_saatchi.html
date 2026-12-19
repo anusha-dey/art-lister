@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Mock Saatchi Art uploader (IDs copied from the real steps)</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; } main { max-width: 760px; margin: 0 auto; padding: 24px; }
+  .row { margin: 12px 0; } label { font-weight: 600; display: block; } input[type=text], textarea, select { width: 100%; padding: 8px; box-sizing: border-box; font: inherit; }
+  section { display: none; } section.on { display: block; }
+  ul[role=listbox] { list-style: none; margin: 0; padding: 0; border: 1px solid #ccc; } ul[role=listbox]:empty { display: none; }
+  li[role=option] { padding: 4px 8px; cursor: pointer; } .chips span { background: #eee; border-radius: 10px; padding: 2px 8px; margin: 2px; display: inline-block; }
+  .hidden-input { position: absolute; opacity: 0; width: 1px; height: 1px; } .trap { position: absolute; left: -9999px; }
+</style></head>
+<body><main>
+<label class="trap" for="fax">Fax</label><input type="text" id="fax" name="fax" class="trap" value="">
+<h1>Studio · Artwork Uploader</h1>
+<p id="stepname"></p>
+
+<section id="s0"><h2>What are you uploading?</h2>
+  <button type="button">Painting</button><button type="button">Photography</button><button type="button">Drawing</button><button type="button">Mixed Media</button></section>
+
+<section id="s1"><h2>Image upload</h2><p>Selected: <span id="cat"></span></p>
+  <div id="drop">Drag and drop artwork images here <button type="button" aria-label="Browse files to upload images">Browse files</button>
+  <input class="hidden-input" type="file" multiple accept="image/jpeg,image/png,.jpg,.jpeg,.png"></div>
+  <div id="uploaded"></div></section>
+
+<section id="s2"><h2>About the Artwork</h2>
+  <div class="row"><label for="uploader-about-title-input">Title</label><input type="text" id="uploader-about-title-input" name="title"></div>
+  <div class="row"><label for="uploader-about-year">Year</label><select id="uploader-about-year"><option>Year</option><option>2026</option><option>2025</option><option>2024</option></select></div>
+  <div class="row"><label for="uploader-about-mediums">Medium</label><input type="text" id="uploader-about-mediums" role="combobox" aria-controls="uploader-about-mediums-listbox" placeholder="Search or select a medium"><ul id="uploader-about-mediums-listbox" role="listbox"></ul><div class="chips" id="mediums-chips"></div></div>
+  <div class="row"><label for="uploader-about-materials">Materials</label><input type="text" id="uploader-about-materials" role="combobox" aria-controls="uploader-about-materials-listbox" placeholder="Search or select a material"><ul id="uploader-about-materials-listbox" role="listbox"></ul><div class="chips" id="materials-chips"></div></div>
+  <div class="row"><label for="uploader-about-subject">Subject</label><select id="uploader-about-subject"><option>Select a subject</option><option>Other</option><option>Abstract</option><option>Beach</option><option>Landscape</option><option>Ocean</option><option>Seascape</option></select></div>
+  <div class="row"><label for="uploader-about-styles">Style</label><input type="text" id="uploader-about-styles" role="combobox" aria-controls="uploader-about-styles-listbox" placeholder="Search or select a style"><ul id="uploader-about-styles-listbox" role="listbox"></ul><div class="chips" id="styles-chips"></div></div>
+  <div class="row"><label for="uploader-about-keywords">Keywords</label><div><input type="text" id="uploader-about-keywords" name="keywords"></div><button type="button" id="kw-add">Add</button><div class="chips" id="kw-chips"></div></div>
+  <div class="row"><label for="uploader-about-description">Description</label><textarea id="uploader-about-description" name="description" rows="5"></textarea></div></section>
+
+<section id="s3"><h2>Artwork Specifications</h2>
+  <div class="row">Is the artwork multi-paneled? <label><input type="radio" name="uploader-specifications-multi-paneled" value="no">No</label><label><input type="radio" name="uploader-specifications-multi-paneled" value="yes">Yes</label></div>
+  <div class="row">Is your canvas stretched? <label><input type="radio" name="uploader-specifications-canvas-stretched" value="no">No</label><label><input type="radio" name="uploader-specifications-canvas-stretched" value="yes">Yes</label></div>
+  <div class="row">Ready to hang? <label><input type="radio" name="uploader-specifications-ready-to-hang" value="no">No</label><label><input type="radio" name="uploader-specifications-ready-to-hang" value="yes">Yes</label></div>
+  <div class="row">Decorative frame? <label><input type="radio" name="uploader-specifications-framed" value="no">No</label><label><input type="radio" name="uploader-specifications-framed" value="yes">Yes</label></div>
+  <div class="row"><label for="uploader-specifications-size-width">Width</label><input type="text" id="uploader-specifications-size-width" name="uploader-specifications-size-width" placeholder="W">
+    <label for="uploader-specifications-size-height">Height</label><input type="text" id="uploader-specifications-size-height" name="uploader-specifications-size-height" placeholder="H">
+    <label for="uploader-specifications-size-depth">Depth</label><input type="text" id="uploader-specifications-size-depth" name="uploader-specifications-size-depth" placeholder="D"></div></section>
+
+<section id="s4"><h2>Price and Details</h2>
+  <div class="row">Availability for sale
+    <label><input type="radio" name="uploader-price-details-availability" value="for-sale">For sale</label>
+    <label><input type="radio" name="uploader-price-details-availability" value="not-for-sale">Not for sale</label>
+    <label><input type="radio" name="uploader-price-details-availability" value="sold">Sold</label></div>
+  <div class="row" id="price-row" hidden><label for="uploader-price-details-price">Price</label><input type="text" id="uploader-price-details-price" name="uploader-price-details-price"></div></section>
+
+<section id="s5"><h2>Open Edition Prints</h2><label><input type="radio" name="prints-availability" value="for-sale">For sale</label><label><input type="radio" name="prints-availability" value="not-for-sale">Not for sale</label></section>
+
+<p><button type="button" id="next">Save &amp; Continue</button> <button type="button" id="submit">Submit artwork</button></p>
+</main>
+<script>
+  window.formState = { mediums: [], materials: [], styles: [], keywords: [], photos: 0, submitted: false, fax: "" };
+  let step = 0;
+  const show = () => { document.querySelectorAll("section").forEach((s, i) => s.classList.toggle("on", i === step)); document.getElementById("stepname").textContent = "Step " + step; };
+  show();
+  window.goStep = (n) => { step = n; show(); };
+  document.getElementById("next").addEventListener("click", () => { step = Math.min(step + 1, 5); show(); });
+  document.querySelectorAll("#s0 button").forEach((b) => b.addEventListener("click", () => { formState.category = b.textContent; document.getElementById("cat").textContent = b.textContent; step = 1; show(); }));
+  document.getElementById("fax").addEventListener("input", (e) => { formState.fax = e.target.value; });
+  document.querySelector("input[type=file]").addEventListener("change", (e) => {
+    formState.photos = e.target.files.length;
+    document.getElementById("uploaded").innerHTML = [...e.target.files].map((f, i) => `<div>${f.name} ${i ? "Supporting" : "Primary Image"} <button type="button" aria-label="Replace image ${f.name}">Replace</button></div>`).join("");
+  });
+  const watch = (sel, key) => { const el = document.querySelector(sel); for (const t of ["input", "change"]) el.addEventListener(t, () => { formState[key] = el.value; }); };
+  watch("#uploader-about-title-input", "title"); watch("#uploader-about-year", "year"); watch("#uploader-about-subject", "subject");
+  watch("#uploader-about-description", "description");
+  watch("#uploader-specifications-size-width", "width"); watch("#uploader-specifications-size-height", "height"); watch("#uploader-specifications-size-depth", "depth");
+  watch("#uploader-price-details-price", "price");
+  document.querySelectorAll("input[type=radio]").forEach((r) => r.addEventListener("change", () => { formState[r.name] = r.value; if (r.name === "uploader-price-details-availability") document.getElementById("price-row").hidden = r.value !== "for-sale"; }));
+  // Search-and-pick lists: only the site's own options can be chosen.
+  const lists = { mediums: ["Acrylic", "Gouache", "Ink", "Oil", "Watercolor"], materials: ["Canvas", "Linen", "Paper", "Wood"], styles: ["Abstract", "Expressionism", "Impressionism", "Realism"] };
+  for (const [k, opts] of Object.entries(lists)) {
+    const input = document.getElementById("uploader-about-" + k), lb = document.getElementById(input.getAttribute("aria-controls"));
+    input.addEventListener("input", () => {
+      const q = input.value.trim().toLowerCase();
+      lb.innerHTML = q ? opts.filter((o) => o.toLowerCase().includes(q) || q.includes(o.toLowerCase()) || o.toLowerCase().slice(0, 5) === q.slice(0, 5)).map((o) => `<li role="option">${o}</li>`).join("") : "";
+    });
+    lb.addEventListener("click", (e) => { const li = e.target.closest("li"); if (!li) return; formState[k].push(li.textContent); document.getElementById(k + "-chips").insertAdjacentHTML("beforeend", `<span>${li.textContent}</span>`); input.value = ""; lb.innerHTML = ""; });
+  }
+  const kw = document.getElementById("uploader-about-keywords");
+  document.getElementById("kw-add").addEventListener("click", () => { if (kw.value.trim()) { formState.keywords.push(kw.value.trim()); kw.value = ""; } });
+  document.getElementById("submit").addEventListener("click", () => { formState.submitted = true; });
+</script>
+</body></html>

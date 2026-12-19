@@ -90,7 +90,8 @@
           </div>
         </div>
         ${siteStatus === "listed" ? `<div class="note warn">This one is already marked as listed on ${esc(site.name)}.</div>` : ""}
-        <button class="btn" data-act="fill" ${state.busy ? "disabled" : ""}>${state.busy ? "Filling…" : "Fill this listing"}</button>
+        <button class="btn" data-act="fill" ${state.busy ? "disabled" : ""}>${state.busy ? "Filling…" : site.multiStep ? "Fill this step" : "Fill this listing"}</button>
+        ${site.multiStep && !state.report ? `<div class="muted" style="margin-top:4px">${esc(site.name)} has several steps. Press Fill on each one.</div>` : ""}
         ${reportHtml()}
         ${markHtml()}
       `;
@@ -111,7 +112,10 @@
     let h = "";
     if (r.error) return `<div class="note bad">${esc(r.error)}</div>`;
     if (r.missing && r.missing.length) h += `<div class="note warn">Art Lister is missing: ${esc(r.missing.join(" "))}</div>`;
-    h += `<div class="note ok">Filled: ${esc(r.filled.join(", ") || "nothing yet")}${r.photos ? ` and ${r.photos} photo${r.photos > 1 ? "s" : ""}` : ""}.</div>`;
+    const photoText = r.photos ? `${r.filled.length ? " and " : ""}${r.photos} photo${r.photos > 1 ? "s" : ""}` : "";
+    if (!r.filled.length && !r.photos) h += `<div class="note warn">Nothing to fill on this ${site.multiStep ? "step" : "page"}.</div>`;
+    else h += `<div class="note ok">Filled: ${esc(r.filled.join(", "))}${esc(photoText)}.</div>`;
+    if (site.multiStep && site.stepHint) h += `<div class="muted" style="margin-top:6px">${esc(site.stepHint)}</div>`;
     const todo = [...r.missed.map((m) => `${m} (couldn't find the box)`), ...(r.photosFailed ? ["Photos: add them from your art folder"] : []), ...site.leftForHer];
     if (todo.length) h += `<div class="note warn">Please do yourself:<ul>${todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
     h += `<div class="muted" style="margin-top:6px">Check everything, then publish on ${esc(site.name)}. Art Lister never clicks Publish.</div>`;
@@ -162,15 +166,19 @@
     const result = await Filler.fillAll(site, data);
     // Photos: fetch from the app and drop them into the site's upload box.
     let photos = 0, photosFailed = false;
-    if (data.photos && data.photos.length) {
+    const hasUpload = !!document.querySelector("input[type=file]");
+    if (data.photos && data.photos.length && hasUpload) {
       const files = [];
       for (const p of data.photos) {
         const pr = await send({ type: "photo", path: p.url });
         if (pr.ok) files.push(Filler.dataUrlToFile(pr.dataUrl, `${data.id}-${p.name}`));
       }
-      if (files.length && Filler.attachFiles(files, site.photos || {})) photos = files.length;
-      else photosFailed = true;
+      const res = files.length ? Filler.attachFiles(files, site.photos || {}) : false;
+      if (res === true) photos = files.length;
+      // On multi-step sites the upload box is only on one step, so a missing box isn't a problem.
+      else if (res !== "skipped" && !site.multiStep) photosFailed = true;
     }
+    if (data.photos && data.photos.length && !hasUpload && !site.multiStep) photosFailed = true;
     state.report = { ...result, photos, photosFailed, missing: data.missing };
     state.lastFilled = { site: site.key, id: a.id, at: Date.now() };
     await store.set("lastFilled", state.lastFilled);

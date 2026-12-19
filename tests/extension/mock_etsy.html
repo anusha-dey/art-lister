@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Mock Etsy listing editor (IDs copied from the real page)</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; } main { max-width: 760px; margin: 0 auto; padding: 24px; }
+  .row { margin: 14px 0; } label, legend { font-weight: 600; } input[type=text], textarea, select { width: 100%; padding: 8px; box-sizing: border-box; font: inherit; }
+  .chips span { display: inline-block; background: #eee; border-radius: 12px; padding: 2px 8px; margin: 2px; font-size: 13px; }
+  .hidden-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+</style></head>
+<body><main>
+<h1>New listing</h1>
+<h2>Photo and video</h2>
+<div class="row">Photos <span id="photo-count">0</span> <button type="button">Upload</button><input class="hidden-input" type="file" multiple></div>
+<h2>Item details</h2>
+<div class="row"><label for="listing-editor_category-search-typeahead">Category</label><input type="text" id="listing-editor_category-search-typeahead" role="combobox" placeholder="Type to search"></div>
+<div class="row"><label for="listing-title-input">Title</label><textarea name="title" id="listing-title-input"></textarea></div>
+<div class="row"><label for="listing-description-textarea">Description</label><textarea name="description" id="listing-description-textarea" rows="6"></textarea></div>
+<h2>Attributes</h2>
+<fieldset id="field-tags"><legend>Tags</legend><div><label for="listing-tags-input">Add tag</label>
+  <div><input type="text" id="listing-tags-input" placeholder="Shape, colour, style, function, etc."><div><button type="button" id="listing-tags-button">Add</button></div></div></div>
+  <div class="chips" id="tags-chips"></div></fieldset>
+<h2>Price and inventory</h2>
+<div class="row"><label for="listing-price-input">Price</label><input type="text" data-testid="price-input" name="variations.configuration.price" id="listing-price-input"></div>
+<div class="row"><label for="listing-quantity-input">Quantity</label><input type="text" name="quantity" id="listing-quantity-input" value="1"></div>
+<h2>How it’s made</h2>
+<fieldset><legend>Who made it?</legend>
+  <input type="radio" name="whoMade" id="wm1" value="i_did"><label for="wm1">I did</label>
+  <input type="radio" name="whoMade" id="wm2" value="collective"><label for="wm2">A member of my shop</label>
+  <input type="radio" name="whoMade" id="wm3" value="someone_else"><label for="wm3">Another company or person</label></fieldset>
+<fieldset><legend>What is it?</legend>
+  <input type="radio" name="isSupply" id="is1" value="false"><label for="is1">A finished product</label>
+  <input type="radio" name="isSupply" id="is2" value="true"><label for="is2">A supply or tool to make things</label></fieldset>
+<div class="row"><label for="when-made-select">When was it made?</label><select id="when-made-select">
+  <option>When was it made?</option><option>Made to order</option><option>2020 - 2026</option><option>2010 - 2019</option><option>2007 - 2009</option><option>Before 2007</option><option>2000 - 2006</option><option>1990s</option></select></div>
+<button type="button" data-testid="publish">Publish</button>
+</main>
+<script>
+  // Behaves like a React form: only values reported through events count.
+  window.formState = { tags: [], photos: 0, published: false };
+  const watch = (sel, key) => { const el = document.querySelector(sel); for (const t of ["input", "change"]) el.addEventListener(t, () => { formState[key] = el.value; }); };
+  watch("#listing-title-input", "title"); watch("#listing-description-textarea", "description");
+  watch("#listing-price-input", "price"); watch("#listing-quantity-input", "quantity"); watch("#when-made-select", "when");
+  for (const name of ["whoMade", "isSupply"]) document.querySelectorAll(`[name=${name}]`).forEach((r) => r.addEventListener("change", () => { formState[name] = r.value; }));
+  // Etsy-style: tags are added with the Add button (Enter does nothing here, to test the fallback)
+  const tagIn = document.getElementById("listing-tags-input");
+  document.getElementById("listing-tags-button").addEventListener("click", () => {
+    const v = tagIn.value.trim(); if (!v || formState.tags.length >= 13) return;
+    formState.tags.push(v); document.getElementById("tags-chips").insertAdjacentHTML("beforeend", "<span>" + v + "</span>"); tagIn.value = "";
+  });
+  document.querySelector("input[type=file]").addEventListener("change", (e) => {
+    formState.photos = e.target.files.length; formState.photoNames = [...e.target.files].map((f) => f.name);
+    document.getElementById("photo-count").textContent = e.target.files.length;
+  });
+  document.querySelector("[data-testid=publish]").addEventListener("click", () => { formState.published = true; });
+</script>
+</body></html>

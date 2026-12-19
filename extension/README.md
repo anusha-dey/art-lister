@@ -1,6 +1,6 @@
 # Art Lister browser extension
 
-Shows a small **Art Lister** card on Etsy, eBay and Saatchi Art new-listing pages. Pick an artwork, click **Fill this listing**, and it fills in the form and attaches the photos from the Art Lister app running on the same computer. It never clicks Publish. After publishing, **Mark as listed** saves the status and link back to Art Lister.
+Shows a small **Art Lister** card on Etsy, eBay and Saatchi Art new-listing pages. Pick an artwork, click **Fill this listing**, and it fills in the form and attaches the photos from the Art Lister app running on the same computer. Saatchi's uploader has several steps (category, images, About, Specifications, Purchasing Details): the card says **Fill this step**, fills what's on screen, and she clicks Save & Continue herself. It never clicks Publish. After publishing, **Mark as listed** saves the status and link back to Art Lister.
 
 ## Install for testing (developer mode)
 
@@ -30,4 +30,12 @@ Developer mode must stay **on**. Chrome disables unpacked extensions when it's o
 
 **Fixing a site when it changes:** edit that site's recipe in `sites.js`. Each field has `labels` (words next to the box) and optional `selectors` (exact CSS selectors, tried first). Add a selector for anything the label matching misses.
 
-**Testing:** `python scripts/test_extension.py --shots /tmp/shots` runs the app and the extension in Chromium against `tests/extension/mock_form.html` served at Etsy's and eBay's addresses.
+**Testing:** `python scripts/test_extension.py --shots /tmp/shots` runs the app and the extension in Chromium against mocks of the real forms (`tests/extension/mock_etsy.html`, `mock_ebay.html`, `mock_saatchi.html`, built from saved copies of the live pages) served at each site's address.
+
+**What each site gets:**
+
+| Site | Filled | Left for her |
+|---|---|---|
+| Etsy | photos, title, description, price, quantity, 13 tags, who made it, what is it, when made | category and the attributes after it, delivery, returns |
+| eBay | photos, title, description (editor inside a frame), price, quantity, item specifics from eBay's own options, matching suggested specifics | category (chosen before this page), condition, shipping |
+| Saatchi | category tile, photos, title, year, medium, materials, subject, style, keywords, description, framed, stretched, panels, size, for sale, price | ready to hang, units if not inches, packaging and shipping, the Prints step |

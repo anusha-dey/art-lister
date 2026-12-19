@@ -1,7 +1,7 @@
 """End-to-end check of the browser extension against mock Etsy/eBay listing forms.
 
 Runs the real app on localhost:8765 with a throwaway art folder, loads the extension
-into Chromium, serves tests/extension/mock_form.html at Etsy's and eBay's new-listing
+into Chromium, serves mocks of the real Etsy, eBay and Saatchi forms (tests/extension/) at their
 addresses, clicks "Fill this listing" and checks what the form received.
 
     python scripts/test_extension.py [--shots DIR]
@@ -74,7 +74,8 @@ def main():
     os.environ["ART_LISTER_HOME"] = str(tmp / "home")
     start_app(tmp / "Art Lister")
     add_sample()
-    mock = (ROOT / "tests" / "extension" / "mock_form.html").read_text()
+    mock = (ROOT / "tests" / "extension" / "mock_etsy.html").read_text()
+    mock_saatchi = (ROOT / "tests" / "extension" / "mock_saatchi.html").read_text()
     mock_ebay = (ROOT / "tests" / "extension" / "mock_ebay.html").read_text()
     ext = str(ROOT / "extension")
     failures = []
@@ -91,6 +92,19 @@ def main():
             viewport={"width": 1200, "height": 900})
         ctx.route("https://www.etsy.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock))
         ctx.route("https://www.ebay.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock_ebay))
+        ctx.route("https://www.saatchiart.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=mock_saatchi))
+
+        def open_card(pg, button="Fill this listing"):
+            pg.wait_for_selector("#art-lister-card-host", state="attached", timeout=15000)
+            time.sleep(0.5)
+            if pg.locator("button.tab").count():  # remembered as minimized
+                pg.click("button.tab")
+            pg.wait_for_selector(f"text={button}", timeout=15000)
+
+        def fill(pg, button="Fill this listing"):
+            pg.click(f"text={button}")
+            pg.wait_for_selector("text=/Filled:|Nothing to fill/", timeout=20000)
+            time.sleep(0.3)
         page = ctx.new_page()
 
         # ---- Etsy ----
@@ -103,11 +117,10 @@ def main():
         st = page.evaluate("window.formState")
         print(json.dumps({k: v for k, v in st.items() if k != "description"}, indent=1))
         check(st.get("title", "").startswith("Morning Tide | Original Acrylic Painting"), "Etsy title")
-        check(st.get("who") == "i_did" and st.get("what") == "finished" and st.get("when") == "2020_2026", "Etsy who/what/when")
+        check(st.get("whoMade") == "i_did" and st.get("isSupply") == "false" and st.get("when") == "2020 - 2026", "Etsy who/what/when")
         check(st.get("description", "").startswith("Painted after a dawn walk") and "Details" in st.get("description", ""), "Etsy description")
         check(st.get("price") == "450" and st.get("quantity") == "1", "Etsy price + quantity")
-        check(len(st.get("tags", [])) == 13, "Etsy 13 tags")
-        check(st.get("materials") == ["Acrylic", "Stretched canvas"], "Etsy materials")
+        check(len(st.get("tags", [])) == 13, "Etsy 13 tags (via the Add button)")
         check(st.get("photos") == 2 and st.get("photoNames") == ["A0001-01.jpg", "A0001-02.jpg"], "Etsy photos attached")
         check(st.get("published") is False, "never clicks Publish")
         if shots:
@@ -155,6 +168,45 @@ def main():
         check(st2.get("published") is False, "eBay: never clicks List it")
         if shots:
             page2.screenshot(path=str(shots / "ext-4-ebay.png"), full_page=True)
+
+        # ---- Saatchi (five steps; Fill on each) ----
+        sa = ctx.new_page()
+        sa.goto("https://www.saatchiart.com/studio/artworks/upload")
+        open_card(sa, "Fill this step")
+        if shots:
+            sa.screenshot(path=str(shots / "ext-5-saatchi-start.png"))
+        fill(sa, "Fill this step")                       # category tiles -> Painting
+        check(sa.evaluate("formState.category") == "Painting", "Saatchi category tile")
+        fill(sa, "Fill this step")                       # image upload
+        check(sa.evaluate("formState.photos") == 2, "Saatchi photos (primary + supporting)")
+        fill(sa, "Fill this step")                       # already uploaded -> skipped, no duplicates
+        check(sa.evaluate("formState.photos") == 2, "Saatchi doesn't re-upload photos")
+        sa.click("#next")                                # Save & Continue -> About
+        fill(sa, "Fill this step")
+        st3 = sa.evaluate("window.formState")
+        print(json.dumps({k: v for k, v in st3.items() if k != "description"}, indent=1))
+        check(st3.get("title") == "Morning Tide" and st3.get("year") == "2026", "Saatchi title + year")
+        check(st3.get("mediums") == ["Acrylic"] and st3.get("materials") == ["Canvas"] and st3.get("styles") == ["Impressionism"],
+              "Saatchi medium/materials/style picked from its own lists")
+        check(st3.get("subject") == "Ocean", "Saatchi subject")
+        check(len(st3.get("keywords", [])) == 10, "Saatchi 10 keywords")
+        check(st3.get("description") == "Painted after a dawn walk on the beach, when the water turned gold.", "Saatchi description (her words only)")
+        check("uploader-specifications-framed" not in st3 and "uploader-price-details-availability" not in st3, "Saatchi: only fills the step on screen")
+        if shots:
+            sa.screenshot(path=str(shots / "ext-6-saatchi-about.png"), full_page=True)
+        sa.click("#next")                                # -> Specifications
+        fill(sa, "Fill this step")
+        st3 = sa.evaluate("window.formState")
+        check(st3.get("uploader-specifications-framed") == "no" and st3.get("uploader-specifications-canvas-stretched") == "yes"
+              and st3.get("uploader-specifications-multi-paneled") == "no", "Saatchi framed/stretched/panels")
+        check(st3.get("width") == "16" and st3.get("height") == "20" and "uploader-specifications-ready-to-hang" not in st3, "Saatchi size; ready-to-hang left for her")
+        sa.click("#next")                                # -> Purchasing Details
+        fill(sa, "Fill this step")
+        st3 = sa.evaluate("window.formState")
+        check(st3.get("uploader-price-details-availability") == "for-sale" and st3.get("price") == "450", "Saatchi for sale + price")
+        check(st3.get("fax") == "" and st3.get("submitted") is False, "Saatchi: bot-trap untouched, never submits")
+        if shots:
+            sa.screenshot(path=str(shots / "ext-7-saatchi-price.png"))
 
         # A page that isn't a listing form gets no card
         page3 = ctx.new_page()

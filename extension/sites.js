@@ -71,6 +71,13 @@
     return t;
   }
 
+  // Saatchi: one or more of its mediums, e.g. "Acrylic" (its list also has Oil, Watercolor, Ink...).
+  const saatchiMediums = (d) => String(d.medium || "").split(/\s*(?:,|\band\b|&|\/)\s*/).filter(Boolean).slice(0, 5);
+  // Select option matching any of her subjects ("ocean, waves" -> "Seascape"? no: only real matches).
+  const anyOf = (list) => (text) => (list || []).some((s) => text.toLowerCase() === String(s).toLowerCase() ||
+    text.toLowerCase().startsWith(String(s).toLowerCase()));
+  const stretched = (d) => (/stretched/i.test(d.surface || "") ? "yes" : /paper|panel|board|wood/i.test(d.surface || "") ? "no" : "");
+
   const SITES = [
     {
       key: "etsy",
@@ -78,17 +85,19 @@
       detect: (loc) => /etsy\.com$/.test(loc.hostname) && /listing-editor|tools\/listings\/(create|edit)/.test(loc.pathname),
       isListingUrl: (url) => /etsy\.com\/(listing\/\d+|your\/shops\/.+\/listing-editor\/edit\/\d+)/.test(url),
       fields: [
-        { name: "Title", value: (d) => d.title, labels: [/^title\b/i, /\btitle\b/i], notLabels: [/sub ?title/i] },
-        { name: "Who made it", type: "choice", option: () => /^i did/i, labels: [/who made it/i], optional: true },
-        { name: "What is it", type: "choice", option: () => /finished product/i, labels: [/what is it/i], optional: true },
-        { name: "When was it made", type: "choice", option: (d) => yearRange(d.year), labels: [/when (was it|did you make it)/i], optional: true },
-        { name: "Description", value: (d) => d.description, labels: [/^description\b/i, /\bdescription\b/i] },
-        { name: "Price", value: (d) => d.price, labels: [/^price\b/i, /\bprice\b/i], notLabels: [/sale|shipping/i] },
-        { name: "Quantity", value: (d) => d.quantity, labels: [/^quantity\b/i, /\bquantity\b/i] },
-        { name: "Tags", type: "tags", value: (d) => d.tags, labels: [/^tags?\b/i, /\btags?\b/i] },
-        { name: "Materials", type: "tags", value: (d) => [d.medium, d.surface].filter(Boolean), labels: [/materials?/i], optional: true },
+        { name: "Title", value: (d) => d.title, selectors: ["#listing-title-input", "textarea[name='title']"], labels: [/^title\b/i] },
+        { name: "Who made it", type: "radio", radioName: "whoMade", value: () => /^i did/i, optional: true },
+        { name: "What is it", type: "radio", radioName: "isSupply", value: () => /finished product/i, optional: true },
+        { name: "When was it made", type: "choice", option: (d) => yearRange(d.year), selectors: ["#when-made-select"], labels: [/when was it made/i], optional: true },
+        { name: "Description", value: (d) => d.description, selectors: ["#listing-description-textarea", "textarea[name='description']"], labels: [/^description\b/i] },
+        { name: "Price", value: (d) => d.price, selectors: ["#listing-price-input"], labels: [/^price\b/i], notLabels: [/sale|postage|shipping/i] },
+        { name: "Quantity", value: (d) => d.quantity, selectors: ["#listing-quantity-input", "input[name='quantity']"], labels: [/^quantity\b/i] },
+        { name: "Tags", type: "tags", value: (d) => d.tags, selectors: ["#listing-tags-input"], labels: [/add tag/i, /^tags?\b/i] },
+        // Materials only shows up after a category is chosen (in Attributes).
+        { name: "Materials", type: "tags", value: (d) => [d.medium, d.surface].filter(Boolean), labels: [/^materials?\b/i], optional: true },
       ],
-      leftForHer: ["Category", "Shipping", "Item dimensions (if asked)"],
+      photos: { selectors: ["input[type=file][multiple]"] },
+      leftForHer: ["Category, then the details Etsy asks for after it (colour, etc.)", "Delivery and processing", "Returns"],
     },
     {
       key: "ebay",
@@ -112,24 +121,36 @@
     {
       key: "saatchi",
       name: "Saatchi Art",
-      detect: (loc, doc) => /saatchiart\.com$/.test(loc.hostname) && /studio/i.test(loc.pathname) &&
-        !!doc.querySelector("input, textarea"),
+      multiStep: true,  // five steps; the card fills whatever the current step shows
+      detect: (loc) => /saatchiart\.com$/.test(loc.hostname) && /studio/i.test(loc.pathname),
       isListingUrl: (url) => /saatchiart\.com\/art\//.test(url),
       fields: [
-        { name: "Title", value: (d) => d.title, labels: [/^(artwork )?title\b/i, /\btitle\b/i], notLabels: [/sub ?title/i] },
-        { name: "Category", type: "choice", option: (d) => new RegExp("^" + d.category + "$", "i"), labels: [/category/i], optional: true },
-        { name: "Year", value: (d) => d.year, labels: [/\byear\b/i], optional: true },
-        { name: "Medium", value: (d) => d.medium, labels: [/^mediums?\b/i, /\bmediums?\b/i], optional: true },
-        { name: "Materials", value: (d) => d.surface, labels: [/materials?/i, /surface/i], optional: true },
-        { name: "Width", value: (d) => d.width, labels: [/\bwidth\b/i], optional: true },
-        { name: "Height", value: (d) => d.height, labels: [/\bheight\b/i], optional: true },
-        { name: "Depth", value: (d) => d.depth, labels: [/\bdepth\b/i], optional: true },
-        { name: "Description", value: (d) => d.description, labels: [/description/i, /about (this|the) (art|work)/i] },
-        { name: "Keywords", type: "tags", value: (d) => d.tags, labels: [/keywords?/i], optional: true },
-        { name: "Price", value: (d) => d.price, labels: [/\bprice\b/i], notLabels: [/shipping/i], optional: true },
-        { name: "Framed", type: "choice", option: (d) => yes(d.framed), labels: [/framed|frame/i], optional: true },
+        // Before step 1: category tiles (Painting, Drawing, ...)
+        { name: "Category", type: "button", value: (d) => d.category, optional: true, waitAfter: 600 },
+        // Step 2: About
+        { name: "Title", value: (d) => d.title, selectors: ["#uploader-about-title-input"], optional: true },
+        { name: "Year", value: (d) => d.year, selectors: ["#uploader-about-year"], optional: true },
+        { name: "Medium", type: "combo", value: (d) => saatchiMediums(d), selectors: ["#uploader-about-mediums"], optional: true },
+        { name: "Materials", type: "combo", value: (d) => d.surface, selectors: ["#uploader-about-materials"], optional: true },
+        { name: "Subject", type: "choice", option: (d) => anyOf(d.subject), selectors: ["#uploader-about-subject"], optional: true },
+        { name: "Style", type: "combo", value: (d) => d.style, selectors: ["#uploader-about-styles"], optional: true },
+        { name: "Keywords", type: "tags", value: (d) => d.tags, selectors: ["#uploader-about-keywords"], optional: true },
+        { name: "Description", value: (d) => d.description, selectors: ["#uploader-about-description"], optional: true },
+        // Step 3: Specifications
+        { name: "Framed", type: "radio", radioName: "uploader-specifications-framed", value: (d) => (d.framed ? "yes" : "no"), optional: true },
+        { name: "Stretched canvas", type: "radio", radioName: "uploader-specifications-canvas-stretched", value: (d) => stretched(d), optional: true },
+        { name: "Multi-paneled", type: "radio", radioName: "uploader-specifications-multi-paneled", value: () => "no", optional: true },
+        { name: "Width", value: (d) => d.width, selectors: ["#uploader-specifications-size-width"], optional: true },
+        { name: "Height", value: (d) => d.height, selectors: ["#uploader-specifications-size-height"], optional: true },
+        { name: "Depth", value: (d) => d.depth || (/paper/i.test(d.surface || "") ? "0.1" : ""), selectors: ["#uploader-specifications-size-depth"], optional: true },
+        // Step 4: Purchasing Details (price appears after choosing "For sale")
+        { name: "For sale", type: "radio", radioName: "uploader-price-details-availability", value: () => "for-sale", optional: true, waitAfter: 700 },
+        { name: "Price", value: (d) => d.price, selectors: ["input[name*='price' i]:not([type=radio])", "#uploader-price-details-price"],
+          labels: [/^(artwork )?price\b/i, /\bprice\b/i], notLabels: [/shipping|print/i], optional: true },
       ],
-      leftForHer: ["Styles and subjects", "Packaging and shipping", "Anything Saatchi asks that isn't in Art Lister"],
+      photos: { selectors: ["input[type=file][multiple]"], skipIf: "button[aria-label^='Replace image']" },
+      stepHint: "Then click Save & Continue on Saatchi, and Fill again on the next step.",
+      leftForHer: ["Ready to hang? (Specifications)", "Units, if not inches", "Packaging and shipping details", "Skip the Prints step"],
     },
   ];
 

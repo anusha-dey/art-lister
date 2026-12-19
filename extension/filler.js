@@ -34,12 +34,15 @@
 
   const FIELD_SEL = "input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]), textarea, select, [contenteditable='true'], [role='textbox']";
 
+  // Bot traps (e.g. Saatchi's hidden "fax" box) must never be filled.
+  const isTrap = (el) => /^(fax|honeypot|hp)$/i.test(el.name || "") || /^(fax|honeypot)$/i.test(el.id || "");
+
   function findField(spec, used) {
     for (const sel of spec.selectors || []) {
-      for (const el of document.querySelectorAll(sel)) if (visible(el) && !used.has(el)) return el;
+      for (const el of document.querySelectorAll(sel)) if (visible(el) && !used.has(el) && !isTrap(el)) return el;
     }
     if (!spec.labels) return null;
-    const fields = [...document.querySelectorAll(FIELD_SEL)].filter((el) => visible(el) && !used.has(el));
+    const fields = [...document.querySelectorAll(FIELD_SEL)].filter((el) => visible(el) && !used.has(el) && !isTrap(el) && !el.closest("#art-lister-card-host"));
     for (const re of spec.labels) {
       for (const el of fields) {
         const t = labelText(el);
@@ -110,9 +113,12 @@
       key(el, "Enter", 13);
       await sleep(60);
       if (el.value === tag) {
-        const box = el.closest("div, fieldset, section") || document;
-        const add = [...box.querySelectorAll("button")].find((b) => /^\s*add\s*$/i.test(b.textContent));
-        if (add) { add.click(); await sleep(60); }
+        // Look a few levels up for this box's own "Add" button.
+        let box = el.parentElement, add = null;
+        for (let i = 0; i < 4 && box && !add; i++, box = box.parentElement) {
+          add = [...box.querySelectorAll("button")].find((b) => /^\s*add\s*$/i.test(b.textContent));
+        }
+        if (add) { add.click(); await sleep(80); }
       }
       if (el.value === tag) { nativeSet(el, ""); fire(el, "input"); } else n++;
     }
@@ -148,6 +154,7 @@
   }
 
   function attachFiles(files, spec = {}) {
+    if (spec.skipIf && document.querySelector(spec.skipIf)) return "skipped";
     const inputs = [...document.querySelectorAll((spec.selectors || []).concat(["input[type=file]"]).join(", "))]
       .filter((i) => i.type === "file" && (!i.accept || /image|jpe?g|png/i.test(i.accept)));
     const input = inputs[0];
@@ -187,6 +194,44 @@
     return true;
   }
 
+  // Pick the best option for `value`: exact text, then "2020-Now 2020 to Now"-style labels,
+  // then an option contained in her value ("Stretched canvas" -> "Canvas", longest first),
+  // then same first 7 letters ("Impressionist" -> "Impressionism").
+  function bestOption(elements, value) {
+    const want = norm(String(value)).toLowerCase();
+    const opts = elements.map((o) => [o, norm(o.textContent).toLowerCase()]);
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return (opts.find(([, t]) => t === want) || opts.find(([, t]) => t.startsWith(want + " ")) ||
+      opts.filter(([, t]) => t.length > 2 && new RegExp("\\b" + esc(t) + "\\b").test(want)).sort((a, b) => b[1].length - a[1].length)[0] ||
+      (want.length >= 7 ? opts.find(([, t]) => t.slice(0, 7) === want.slice(0, 7)) : null) || [])[0];
+  }
+
+  function press(el) {
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true }));
+    el.click();
+  }
+
+  // Search-and-pick lists (Saatchi's Medium / Materials / Style): type, then click the matching suggestion.
+  // Only picks from the site's own list; never leaves made-up text behind.
+  async function pickCombo(input, values) {
+    let n = 0;
+    for (const v of [].concat(values)) {
+      if (!v) continue;
+      input.focus();
+      press(input);
+      nativeSet(input, String(v));
+      fire(input, "input");
+      await sleep(350);
+      const list = document.getElementById(input.getAttribute("aria-controls") || "") ||
+        document.getElementById(input.id + "-listbox") || input.closest("div").parentElement;
+      const opt = bestOption([...list.querySelectorAll("[role='option']")], v);
+      if (opt) { press(opt); n++; await sleep(200); }
+      else { nativeSet(input, ""); fire(input, "input"); }
+    }
+    key(input, "Escape", 27);
+    return n;
+  }
+
   // Dropdown-button pickers (eBay item specifics): open the menu, pick the matching option,
   // or type into its "enter your own" box and press Enter.
   async function pickFromMenu(button, value) {
@@ -194,15 +239,7 @@
     const menuOf = () => document.getElementById(button.getAttribute("aria-controls")) || button.parentElement;
     if (button.getAttribute("aria-expanded") !== "true") { button.click(); await sleep(250); }
     const menu = menuOf();
-    // Exact text first, then "2020-Now 2020 to Now"-style labels, then an option contained in
-    // her value ("Stretched canvas" -> "Canvas"), longest first.
-    const findOpt = () => {
-      const opts = [...menu.querySelectorAll("[role^='menuitem']")].map((o) => [o, norm(o.textContent).toLowerCase()]);
-      return (opts.find(([, t]) => t === want) || opts.find(([, t]) => t.startsWith(want + " ")) ||
-        opts.filter(([, t]) => t.length > 2 && new RegExp("\\b" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(want))
-          .sort((a, b) => b[1].length - a[1].length)[0] ||
-        (want.length >= 7 ? opts.find(([, t]) => t.slice(0, 7) === want.slice(0, 7)) : null) || [])[0];
-    };
+    const findOpt = () => bestOption([...menu.querySelectorAll("[role^='menuitem']")], value);
     let opt = findOpt();
     const search = menu.querySelector("input[type='text'], input:not([type])");
     if (!opt && search) {
@@ -263,6 +300,31 @@
           }
           continue;
         }
+        if (spec.type === "radio") {
+          // Radio group by its name, option by its label text.
+          // Only radios on the current screen (styled radios hide the input itself, so check its label too).
+          const onScreen = (x) => visible(x) || [...(x.labels || [])].some(visible) || visible(x.closest("label"));
+          const radios = [...document.querySelectorAll(`input[type=radio][name="${spec.radioName}"]`)].filter(onScreen);
+          const test = tester(value);
+          const r = radios.find((x) => test(labelText(x)) || test(x.value) || test((x.closest("label") || {}).textContent || ""));
+          if (r) { if (!r.checked) press(r); fire(r, "change"); filled.push(spec.name); if (spec.waitAfter) await sleep(spec.waitAfter); }
+          else if (radios.length && !spec.optional) missed.push(spec.name);
+          continue;
+        }
+        if (spec.type === "button") {
+          // Click a button whose text is exactly the value (Saatchi's category tiles).
+          const b = [...document.querySelectorAll("button")].find((x) => !x.closest("#art-lister-card-host") &&
+            norm(x.textContent).toLowerCase() === norm(String(value)).toLowerCase() && visible(x));
+          if (b) { press(b); filled.push(spec.name); await sleep(spec.waitAfter || 300); }
+          continue;
+        }
+        if (spec.type === "combo") {
+          const el = findField(spec, used);
+          if (!el) { if (!spec.optional) missed.push(spec.name); continue; }
+          used.add(el);
+          if (await pickCombo(el, value)) { highlight(el); filled.push(spec.name); } else if (!spec.optional) missed.push(spec.name);
+          continue;
+        }
         if (spec.type === "ticks") {
           const n = tickByLabel(value, spec.scope);
           if (n) filled.push(`${spec.name} (${n})`);
@@ -284,5 +346,5 @@
     return { filled, missed };
   }
 
-  window.ArtListerFiller = { fillAll, attachFiles, dataUrlToFile, findField, labelText, setValue, setRichText, pickFromMenu };
+  window.ArtListerFiller = { fillAll, attachFiles, dataUrlToFile, findField, labelText, setValue, setRichText, pickFromMenu, pickCombo, bestOption };
 })();
