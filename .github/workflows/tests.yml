@@ -51,7 +51,7 @@ jobs:
           if ($setup.Content -notmatch "Welcome to Art Lister") { throw "Setup page didn't load" }
           # Choose an art folder like she would, then check the home page and the extension feed
           $folder = "$env:RUNNER_TEMP\OneDrive\Art Lister"
-          Invoke-WebRequest http://127.0.0.1:8765/setup -Method Post -Body @{ folder = $folder } -UseBasicParsing -MaximumRedirection 0 -SkipHttpErrorCheck | Out-Null
+          Invoke-WebRequest http://127.0.0.1:8765/setup -Method Post -Body @{ folder = $folder } -UseBasicParsing | Out-Null
           if (-not (Test-Path "$folder\Photos")) { throw "Art folder wasn't created" }
           $api = Invoke-RestMethod http://127.0.0.1:8765/api/status -Headers @{ Origin = "chrome-extension://test" }
           if (-not $api.set_up) { throw "App didn't remember the art folder" }
